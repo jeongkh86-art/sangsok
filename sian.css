@@ -10,10 +10,13 @@
 #sianBar .sb-t{margin-left:auto}
 html:not(.sv) #sianBar .sb-t{display:none}
 body{padding-top:36px}
+html.sb-off body{padding-top:0}   
 html .top{top:36px}
+html.sb-off .top{top:0}   
 html .z-tab{top:92px}
 @media(min-width:1100px){html .res{top:100px;max-height:calc(100vh - 110px)}html .z-tab{top:0}}
 html #res,html .hero,html .card{scroll-margin-top:110px}
+html.sb-off .z-tab{top:56px}html.sb-off #res,html.sb-off .hero,html.sb-off .card{scroll-margin-top:74px}@media(min-width:1100px){html.sb-off .res{top:64px;max-height:calc(100vh - 74px)}html.sb-off .z-tab{top:0}}   
 
 
 html.sv{
@@ -242,3 +245,9 @@ html.sv .gx-ba-c .v em.up{color:var(--up)}html.sv .gx-ba-c .v em.dn{color:var(--
 
 html.sv .gx-ln-p polyline.a{stroke:var(--k8)}html.sv .gx-ln-p polyline.p{stroke:var(--p)}html.sv .gx-ln-p i{background:var(--k8)}html.sv .gx-ln-p i.p{background:var(--p)}html.sv .gx-ln-p span{font-size:var(--fz1)}
 html.sv .gx-ln-p span.p{color:var(--p);font-size:calc(var(--fz1) + 1px)}
+
+
+html.sv .card>.hint.must,html.sv .card>.gx-big.hint{display:block !important}
+html.sv .card>.gx-big.hint{font-size:var(--fz3);color:var(--ink2)}
+
+html.sv details.gx-more>summary{min-height:44px}

@@ -3,8 +3,8 @@
   'use strict';
   var EOK = 1e8, KEY = 'serin2_v2';
   var RN = { me: '본인', spouse: '배우자', child: '자녀', grand: '손주', inlaw: '사위·며느리', parent: '부모', sibling: '형제자매', other: '그 밖', corp: '법인' };
-  var KN = { house: '주택', officetel: '오피스텔', bldg: '상가·건물', land: '토지', cash: '현금·예금', listed: '상장주식', stock: '비상장 회사 주식', corp: '법인 지분' };
-  var VB = [['give', '이전(방법은 엔진이 비교)'], ['buy', '취득(매입·신축)'], ['sell', '양도(제3자 매매)'], ['hold', '보유'], ['incorp', '법인 현물출자'], ['rent', '임대 개시']];
+  var KN = { house: '주택', officetel: '오피스텔', bldg: '상가·건물', land: '토지', cash: '현금·예금', listed: '상장주식', stock: '비상장 회사 주식', corp: '법인 지분', ins: '사망보험금', ret: '퇴직금(사망 때)' };   
+  var VB = [['give', '이전(방법은 자동 비교)'], ['buy', '취득(매입·신축)'], ['sell', '양도(제3자 매매)'], ['hold', '보유'], ['incorp', '법인 현물출자'], ['rent', '임대 개시']];
   var VBN = { give: '이전', buy: '취득', sell: '양도', hold: '보유', incorp: '현물출자', rent: '임대 개시' };
   var HI = [['region', '지역가입자'], ['work', '직장가입자'], ['dep', '피부양자']];
   var TAXC = { '상속세': '#1F3A68', '증여세': '#3E68A6', '법인세': '#2A5C8A', '양도세': '#7FA3D6', '취득세': '#4D6280', '상속 취득세': '#8E9DB6', '등록면허세': '#A9B8CF', '보유세(재산세 + 종부세)': '#BCD0EC', '임대소득세': '#9CC3E4', '이자소득세': '#C7DCEF', '건강보험료(지역)': '#DCE4F0' };   
@@ -13,6 +13,7 @@
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function todayYmd() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function won(v) { return Math.round(v).toLocaleString('ko-KR') + '원'; }
   
   function eok(v) { v = Math.round(+v || 0); var s = v < 0 ? '−' : '', a = Math.abs(v);
@@ -24,7 +25,8 @@
   function buyOf(id) { var f = null; (S.plans || []).forEach(function (pl) { pl.sents.forEach(function (x) { if (x.verb === 'buy' && x.buy && x.buy.id === id) f = x.buy; }); }); return f; }
   function aname(id) { var a = S.assets.filter(function (x) { return x.id === id; })[0]; if (a) return a.name || KN[a.kind]; var b = buyOf(id); return b ? (b.name || KN[b.kind]) : id; }
   function uid(p) { return p + Math.random().toString(36).slice(2, 7); }
-  function aOk(a) { return +a.value > 0 && (a.owners || []).length > 0; }
+  function isIR(a) { return !!a && (a.kind === 'ins' || a.kind === 'ret'); }   
+  function aOk(a) { return !isIR(a) && +a.value > 0 && (a.owners || []).length > 0; }
   function isRE(k) { return k === 'house' || k === 'officetel' || k === 'bldg' || k === 'land'; }
   
   function stdRate(a) { return a.kind === 'house' ? 0.7 : a.kind === 'land' ? 0.3 : a.kind === 'officetel' ? (a.homeUse ? 0.7 : 0.5) : a.kind === 'bldg' ? 0.5 : 0; }
@@ -52,7 +54,7 @@
   function svAcqTxt(a) { var q = svAcqDef(a) ? svSh(a) * svPer(a) : +a.acq || 0, v = +a.value || 0;
     return '산 값(취득가) ' + eok(q) + (svAcqDef(a) ? (+a.shares > 0 || +a.acqPer > 0 ? '(주당 ' + svPer(a).toLocaleString('ko-KR') + '원 × ' + svSh(a).toLocaleString('ko-KR') + '주)' : '(가정 : 주당 5,000원 × 1만 주 · 「추가 기입」에서 고침)') : '(직접 넣은 값)') + (v > 0 ? ' → 지금 ' + eok(v) + (v >= q ? ', ' + eok(v - q) + ' 커짐' : '') : ''); }
   function svOut(a) { var c = svCalc(a), v = a.sv || {}, mk = v.on ? v.mkt : a.value;
-    if (!c) return '<div class="hint">순자산과 순이익(1년 이상)을 넣으면 엔진이 1주 값을 내고, 그 평가액이 위 시가 대신 들어가요 · 지금 = 위 시가 ' + (+mk > 0 ? eok(mk) : '없음') + '</div>';
+    if (!c) return '<div class="hint">순자산과 순이익(1년 이상)을 넣으면 1주 값을 계산하고, 그 평가액이 위 시가 대신 들어가요 · 지금 = 위 시가 ' + (+mk > 0 ? eok(mk) : '없음') + '</div>';
     if (c.err) return '<div class="s-warn">평가 안 됨 — ' + esc(c.err) + '</div>';
     var r = c.r;
     return '<div class="svr"><b>주식 평가액 반영 : ' + eok(c.total) + ' · 위 시가 대신</b><small>1주 ' + r.finalValue.toLocaleString('ko-KR') + '원 × ' + svSh(a).toLocaleString('ko-KR') + '주 · ' + esc(r.method) + ' · 순손익가치 ' + r.incomePerShare.toLocaleString('ko-KR') + '원, 순자산가치 ' + r.assetPerShare.toLocaleString('ko-KR') + '원' + (r.floorApplied ? ' · 순자산가치 ' + Math.round(r.floorRate * 100) + '% 하한 적용' : '') + ' · ' + esc(r.premiumNote) + '</small>' +
@@ -103,8 +105,9 @@
 
   
   var FUND_DEF = { child: [2 * EOK, 5e7], inlaw: [2 * EOK, 5e7], grand: [1 * EOK, 0], corp: [0, 0] };
+  var MINOR_FUND0 = true;   
   
-  var ACQ_RATE = 0.2, ACQ_YEARS = 15, DEP_RATE = 0.03, RENT_RATE = 0.03, SAL_DEF = 1.5e8;   
+  var ACQ_RATE = 0.2, ACQ_YEARS = 10 , DEP_RATE = 0.03, RENT_RATE = 0.03, SAL_DEF = 1.5e8;   
   function rentDef(a) { return a.kind === 'bldg' && +a.value > 0 ? Math.round(+a.value * RENT_RATE) : null; }
   function blankV(v) { return v === '' || v == null; }
   function acqDef(a) { return a.kind === 'cash' || a.kind === 'listed' || a.kind === 'stock' || !(+a.value > 0) ? null : Math.round(+a.value * ACQ_RATE); }
@@ -112,34 +115,89 @@
   function acqDateNo(a) { return !/^\d{4}-\d{2}-\d{2}$/.test(a.acqDate || ''); }
   function depDef(a) { return a.kind === 'bldg' && +a.value > 0 ? Math.round(+a.value * DEP_RATE) : null; }
   function depOf(a) { return blankV(a.deposit) ? (depDef(a) || 0) : +a.deposit || 0; }
+  
+  function asmX() { var ER = window.ISV && window.ISV.R || {}, lr = S.loanRate === '' || S.loanRate == null ? 4 : +S.loanRate, L = [
+    '임대 비용(공실, 수선, 관리) = 0원으로 봄 · 임대소득세는 경비율로만 계산',
+    '세법 = ' + Math.max(+S.years || 0, 30) + '년 뒤에도 올해 세법 그대로라고 봄(세율, 공제, 공정시장가액비율)',
+    '산 값(취득가액)을 모르는 재산 = 가정값(시가 × ' + Math.round(ACQ_RATE * 100) + '%, ' + ACQ_YEARS + '년 전 취득) → 매매, 저가양도, 부담부증여의 양도세가 그 가정에 좌우됨',
+    '대출 = 이자만 냄(연 ' + lr + '%) · 원금은 상속 때 채무',
+    ER.storyPt27 ? '2027년분부터 재산세 1주택 특례가 끝난다고 봄(문언대로 · 해마다 연장돼 온 규정이라 연장되면 보유세가 줄어듦 · 지방세법 §111의2, 시행령 §109①2호 단서)' : '재산세 1세대 1주택 특례(공정시장가액비율 43~45%, 공시 9억 이하 특례세율)는 2027년 뒤에도 이어진다고 봄(지방세법 시행령 §109①2호 단서, §111의2)',
+    '종부세 공정시장가액비율 = 개정법 하한 70%로 봄(종부세법 §8① 2027 시행판 · 시행령 §2의4는 아직 60%)',
+    '이자소득세 = 가족 모두의 예금 이자(자녀 본인 급여 저축분 포함) · 안끼리 차이는 넘긴 재산에서 생김',
+    '상속개시일 = 기준일 + N년 + 1일 → 화면의 「5년 뒤」「10년 뒤」 = 그날(사전증여 합산 기간 5년, 10년을 하루 넘김)'];
+    if (ER.storyJbsYr) L.push('보유세(재산세·종부세) 해 = 기준일 뒤 처음 오는 6월 1일이 속한 해부터', '종부세 2028년분부터의 3주택 이상·조정대상지역 세율과 공정시장가액비율 80% = 시행령 개정 전 · 정부 계획값', '보유세 세부담 상한(종부세법 §10 · 150%)은 안 넣음(법이 바뀌는 첫 해에 실제보다 많게 나올 수 있음)', '부부 공동명의 1주택 = 1세대 1주택 신청을 부부 중 세금이 적은 사람으로 한다고 봄(종부세법 시행령 §5의2③)');
+    if (fundOn()) L.push('자녀·자녀 배우자 연 소득 빈칸 = ' + eok(KID_INC) + ' 가정 · 만 19세가 되는 해부터(그 전 = 소득 없음)');
+    if (fundOn() && MINOR_FUND0) L.push('가진 돈 빈칸 = 자녀·자녀 배우자 ' + eok(FUND_DEF.child[0]) + ', 손주 ' + eok(FUND_DEF.grand[0]) + ' 가정 · 만 19세 미만(기준일 나이)은 0');
+    if (ER.storyDepFollow) L.push('임대보증금은 재산을 따라감 : 증여하면 보증금 몫은 부담부증여(받는 사람이 떠안음 · 준 사람 양도세), 매매는 보증금 인수분만큼 대금에서 빠짐 · 담보대출은 고른 방법대로(주택임대차보호법 §3④, 상가건물 임대차보호법 §3②)');
+    if (ER.storyHRent) L.push('자동 보증금(거주 아닌 주택, 상가·건물 빈칸) = 받은 돈은 이미 예금 칸에 들어 있거나 집 살 때 쓴 것으로 봄 · 실제 보증금을 넣으면 그 값', '임대보증금은 해가 가도 처음 금액(오르지 않음 · 임대료만 부동산 오름률로 오름)');
+    if (ER.storyLtv > 0) L.push('대출 한도 = 매입가의 ' + Math.round(ER.storyLtv * 100) + '%(은행 대출 + 그 재산 임대보증금) · 넘으면 못 삼(그 매입을 뺌) · 가족 공동 매입은 한 사람이라도 넘으면 전체를 못 삼', '부모가 가족법인에 빌려주는 돈(무이자 대여)은 대출 한도 밖으로 봄');
+    if (ER.storyYuryu) L.push('유류분 = 추정(민법 §1112~§1114, §1118) · 증여재산은 상속개시 때 값 · 경고만, 세금 합과 순위에 안 넣음');
+    L.push('상속세 낼 현금 = 피상속인 몫 예금 + 상장주식으로 상속세 + 상속 취득세를 내는지 봄 · 담보대출·보증금은 이어받는다고 봄 · 상속인 본인 돈과 사망보험금은 안 봄');
+    L.push('2차 상속 = 배우자 기대여명 뒤 사망 가정 · 참고(세금 합과 순위는 1차까지)'); return L; }
+  function asmAll() { return (R && R.defaults || []).concat(asmX()); }
   function asmAcq() { var n = S.assets.filter(function (a) { return aOk(a) && acqDef(a) != null && blankV(a.acq); }).length, m = S.assets.filter(function (a) { return aOk(a) && depDef(a) != null && blankV(a.deposit); }).length;
-    return (n ? ', 산 값 안 넣은 재산 ' + n + '개 = 시가 20%, 15년 전 취득' : '') + (m ? ', 상가·건물 임대보증금 안 넣은 ' + m + '개 = 시가 3%' : ''); }
+    return (n ? ', 산 값 안 넣은 재산 ' + n + '개 = 시가 20%, ' + ACQ_YEARS + '년 전 취득' : '') + (m ? ', 상가·건물 임대보증금 안 넣은 ' + m + '개 = 시가 3%' : ''); }
   
   var KID_INC = 1e8;
   function liveP() { return S.livePct === '' || S.livePct == null || !isFinite(+S.livePct) ? 50 : Math.min(100, Math.max(0, +S.livePct)); }
   function salGP() { return S.salG === '' || S.salG == null || !isFinite(+S.salG) ? 3 : Math.min(30, Math.max(0, +S.salG)); }   
+  
+  function rNum(v, d) { return v === '' || v == null || !isFinite(+v) ? d : Math.min(30, Math.max(0, +v)); }
+  function rCash() { return rNum(S.gCash, rNum(S.gOther, 3)); }
+  function rStk() { return rNum(S.gStk, rNum(S.gOther, 3)); }
+  function rInfl() { return rNum(S.infl, salGP()); }
+  var RTS = [['gCash', '예금 이자', '현금·예금, 쌓이는 돈'], ['gStk', '비상장 오름', '비상장주식, 법인 지분'], ['gProp', '부동산 오름', '시가, 공시가격'], ['infl', '물가', '급여, 임대료, 상장주식']]   ;
+  function rGet(k) { return k === 'gCash' ? rCash() : k === 'gStk' ? rStk() : k === 'gProp' ? rNum(S.gProp, 3) : rInfl(); }
+  function rSet(k, v) { var c = rCash(), st = rStk(), pr = rNum(S.gProp, 3), nf = rInfl(); v = rNum(v, 3); S.gCash = c; S.gStk = st; S.gProp = pr; S.infl = nf;
+    if (k === 'all') S.gCash = S.gStk = S.gProp = S.infl = v; else if (RTS.some(function (r) { return r[0] === k; })) S[k] = v; S.gOther = S.gStk; S.salG = S.infl; }
+  function rTxt() { return '예금 이자 연 ' + rCash() + '%, 비상장주식 연 ' + rStk() + '%, 부동산 연 ' + rNum(S.gProp, 3) + '%, 물가(급여·임대료·상장주식) 연 ' + rInfl() + '%'; }
+  function rateBox() { var vs = RTS.map(function (r) { return rGet(r[0]); }), same = vs.every(function (v) { return v === vs[0]; }), av = Math.round(vs.reduce(function (a, v) { return a + v; }, 0) / vs.length * 2) / 2;
+    var one = function (k, lab, sub, v, txt) { return '<label class="rt-i' + (k === 'all' ? ' rt-all' : '') + '"><span class="rt-h"><b>' + lab + '</b><em>' + txt + '</em></span><input type="range" min="0" max="10" step="0.5" value="' + v + '" data-rt="' + k + '" aria-label="' + lab + '">' + (sub ? '<small>' + sub + '</small>' : '') + '</label>'; };
+    
+    return '<details class="det rt" id="cRate" data-open="rate"' + (OPEN.rate ? ' open' : '') + '><summary>오름률 가정 :<small>' + RTS.map(function (r, i) { var t = r[1].split(' ')[0] + ' ' + vs[i] + '%'; return vs[i] !== 3 ? '<b class="rt-x">' + t + '</b>' : t; }).join(', ') + ' ▾</small></summary><div class="rt-g">' +
+      RTS.map(function (r, i) { return one(r[0], r[1], r[2], vs[i], '연 ' + vs[i] + '%'); }).join('') + '</div>' + one('all', '넷 한번에', '', same ? vs[0] : av, same ? '연 ' + vs[0] + '%' : '따로') + '</details>'; }
   var NOGB = typeof ISV !== 'undefined' && ISV && ISV.R && !!ISV.R.storyNoGbr;   
   function kidIncDef(p) { return fundOn() && (p.rel === 'child' || p.rel === 'inlaw') && p.alive !== false ? KID_INC : null; }
   function fundOn() { return S.fundDef !== false; }
   function fundCash(p) { return S.assets.reduce(function (t, a) { if (a.kind !== 'cash' || !(+a.value > 0)) return t; var o = (a.owners || []).filter(function (x) { return x.who === p.id; })[0]; return t + (o ? Math.round(+a.value * (+o.pct || 0) / 100) : 0); }, 0); }
   function fundOf(p) { var set = p.fund !== '' && p.fund != null, setY = p.fundY !== '' && p.fundY != null, d = FUND_DEF[p.rel], par = p.rel === 'me' || p.rel === 'spouse' || p.rel === 'parent';
-    var f = set ? +p.fund : !fundOn() ? null : par ? fundCash(p) : d ? d[0] : null, y = setY ? +p.fundY : !fundOn() ? null : d ? d[1] : par ? 0 : null;
+    var mnr = MINOR_FUND0 && p.rel !== 'corp' && (p.age === '' || p.age == null ? p.rel === 'grand' : +p.age < 19);   
+    var f = set ? +p.fund : !fundOn() ? null : par ? fundCash(p) : d ? (mnr ? 0 : d[0]) : null, y = setY ? +p.fundY : !fundOn() ? null : d ? d[1] : par ? 0 : null;
     return { fund: f, fundY: y, auto: !set && f != null, autoY: !setY && y != null, par: par }; }
+  
+  function isHs(a) { return !!a && (a.kind === 'house' || (a.kind === 'officetel' && !!a.homeUse)); }
+  function HRon() { return typeof ISV !== 'undefined' && ISV && ISV.R && !!ISV.R.storyHRent; }
+  function engA(a) { return R && R.assets ? R.assets.filter(function (x) { return x.id === a.id; })[0] || null : null; }
+  function liveOf(a) { if (a.live === true || a.live === false) return a.live; var q = engA(a); return q ? !!q.live : null; }
+  function hGrp(a) { var o = (a.owners || []).slice().sort(function (x, y) { return (+y.pct || 0) - (+x.pct || 0); })[0], p = o ? personOf(o.who) : null; if (!p || p.rel === 'corp') return null;
+    var inMe = function (c) { return !!c && S.hhOn !== false && hhOf(c) === true && (c.rel === 'child' || c.rel === 'parent'); };
+    if (p.rel === 'me' || p.rel === 'spouse') return '@me'; if (p.rel === 'child' || p.rel === 'parent') return inMe(p) ? '@me' : p.id;
+    if (p.rel === 'inlaw' || p.rel === 'grand') { var c = personOf(p.of); if (p.rel === 'grand' && p.hh === false) return p.id; return c ? (inMe(c) ? '@me' : c.id) : p.id; } return p.id; }
+  function liveSet(id, v) { S.assets.forEach(function (a) { if (isHs(a) && a.live !== true && a.live !== false) { var l = liveOf(a); if (l != null) a.live = l; } });
+    var a = astOf(id); if (!a) return; a.live = !!v; if (v) { var g = hGrp(a); S.assets.forEach(function (b) { if (b !== a && isHs(b) && hGrp(b) === g) b.live = false; }); } }
+  function hDepDef(a) { return HRon() && isHs(a) && +a.value > 0 ? Math.round(Math.round(+a.value * ISV.R.houseJeonse) * ISV.R.houseDepShare) : null; }
+  function hRentDef(a) { var d = hDepDef(a); if (d == null) return null; if (!blankV(a.deposit)) d = +a.deposit || 0; return Math.round(Math.max(0, Math.round(+a.value * ISV.R.houseJeonse) - d) * ISV.R.houseConv); }
+  function liveTxt(a) { if (!HRon() || !isHs(a)) return ''; var l = liveOf(a), q = engA(a); if (l == null || !q) return '';
+    if (l) return '거주 ' + (+q.hRes || 0) + '년' + (q.hResAuto ? '(가정 · 보유 기간)' : '');
+    return '보증금 ' + eok(q.deposit || 0) + ', 연 임대료 ' + eok(q.rentY || 0) + (q.depDef || q.rentDef ? '(가정)' : ''); }
+  function liveSync() { if (!HRon()) return; [].slice.call(document.querySelectorAll('[data-sa="live"]')).forEach(function (b) { var a = astOf(b.getAttribute('data-id')); if (!a) return; var l = liveOf(a); b.setAttribute('aria-pressed', String(l != null && l === (b.getAttribute('data-v') === 'y'))); });
+    [].slice.call(document.querySelectorAll('[data-livet]')).forEach(function (e) { var a = astOf(e.getAttribute('data-livet')); if (a) e.textContent = liveTxt(a); }); }
   function hhOf(p) { return p.rel === 'grand' ? p.hh !== false : p.rel === 'child' || p.rel === 'parent' ? p.hh === true : null; }
   
   function model() {
-    var M = { date: S.date, years: +S.years, gProp: +S.gProp, gOther: +S.gOther, decedent: S.decedent, people: [], assets: [], plans: [] };
-    if (S.salNet === false) M.salNet = false; M.livePct = liveP(); M.salGPct = salGP();      
+    var M = { date: S.date, years: +S.years, gProp: rNum(S.gProp, 3), gOther: rStk(), gCash: rCash(), gStk: rStk(), gList: rInfl(), gRentPct: rInfl(), decedent: S.decedent, people: [], assets: [], plans: [] };
+    if (S.salNet === false) M.salNet = false; M.livePct = liveP(); M.salGPct = rInfl();      
     if (S.hhOn !== false) M.hhOn = true; M.loanRate = S.loanRate === '' || S.loanRate == null ? 4 : +S.loanRate;
     S.people.forEach(function (p) { var q = { id: p.id, rel: p.rel, name: p.name, age: p.age === '' || p.age == null ? null : +p.age, res: p.res !== false, alive: p.alive !== false, of: p.of || null };
       if (!q.alive && /^\d{4}-\d{2}-\d{2}$/.test(p.died || '')) q.died = p.died;
-      var fo = fundOf(p); if (fo.fund != null) q.fund = fo.fund; if (p.hi) q.hi = p.hi; if (p.inc !== '' && p.inc != null && isFinite(+p.inc)) q.inc = +p.inc; else if (kidIncDef(p) != null) q.inc = kidIncDef(p);      
+      var fo = fundOf(p); if (fo.fund != null) q.fund = fo.fund; if (p.hi) q.hi = p.hi; if (p.inc !== '' && p.inc != null && isFinite(+p.inc)) q.inc = +p.inc; else if (kidIncDef(p) != null) { q.inc = kidIncDef(p); q.incFrom = 19; }         
       if (S.hhOn !== false && hhOf(p) != null) q.hh = hhOf(p);
       if (p.rel === 'parent' && q.hh === true && p.hgY !== '' && p.hgY != null && isFinite(+p.hgY)) q.hgY = +p.hgY;   
       if (p.rel === 'corp') { q.holders = (p.holders || []).map(function (h) { return { who: h.who, pct: +h.pct || 0 }; }); if (p.small === false) q.small = false; }
       M.people.push(q); });
     
-    var NA = S.assets.filter(function (a) { return !aOk(a); }).map(function (a) { return a.id; });
+    var NA = S.assets.filter(function (a) { return !aOk(a) && !isIR(a); }).map(function (a) { return a.id; });
+    S.assets.forEach(function (a) { if (isIR(a) && +a.value > 0) M.assets.push({ id: a.id, kind: a.kind, name: a.name, value: +a.value, owners: (a.owners || []).filter(function (o) { return o.who !== S.decedent; }), payPct: a.kind === 'ins' && a.payPct !== '' && a.payPct != null ? +a.payPct : undefined }); });   
     S.assets.forEach(function (a) { if (aOk(a)) { var c = clone(a), sd = stdDef(a); if (sd != null) c.std = sd;
       
       if (c.kind === 'stock' && (c.acq === '' || c.acq == null)) c.acq = svSh(a) * svPer(a);
@@ -173,8 +231,11 @@
   function syncHold() { if (!Array.isArray(S.recv)) return; var T = goalTargets();
     S.people.forEach(function (p) { if (p.rel !== 'corp') return; var H = (p.holders || []).map(function (h) { return h.who; });
       if (H.length !== T.length || !T.every(function (id) { return H.indexOf(id) >= 0; })) p.holders = corpEven(T.slice()); }); }
-  function recalc() { syncHold(); ERR = ''; S.assets.forEach(svSync); syncGoal(); try { var M = model(); R = window.ISV.calc({ story: M }); } catch (e) { R = null; ERR = String(e && e.message || e); if (window.console) console.warn(e); }
-    NOW = R ? nowRun() : null; G2R = R && S.g2 && S.g2.open ? g2Run() : null;
+  
+  var FIXD = (function () { var m = /[?&]d=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(String(window.location && window.location.search || '')); return m ? m[1] : ''; })();
+  function baseDate() { return FIXD || todayYmd(); }
+  function recalc() { if (S && S.date !== baseDate()) S.date = baseDate(); syncHold(); ERR = ''; S.assets.forEach(svSync); syncGoal(); try { var M = model(); R = window.ISV.calc({ story: M }); } catch (e) { R = null; ERR = String(e && e.message || e); if (window.console) console.warn(e); }
+    NOW = R ? nowRun() : null; G2R = R && S.g2 && S.g2.open ? g2Run() : null; liveSync();
     var hl = $('heirL'); if (hl) hl.innerHTML = heirTxt();
     if (R && SEL >= R.plans.length) { SEL = 0; SELUSER = false; } if (R && !SELUSER) { R.plans.forEach(function (p, i) { if (p.key === R.best) SEL = i; }); } renderRes(); goBar(); save(); }
   
@@ -186,14 +247,14 @@
   
   function opt(list, v) { return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }
   function peopleOpts(v, noCorp) { return opt(S.people.filter(function (p) { return !noCorp || p.rel !== 'corp'; }).map(function (p) { return [p.id, p.name || RN[p.rel]]; }), v); }
-  function assetOpts(v, pi, si) { var L = S.assets.map(function (a) { return [a.id, a.name || KN[a.kind]]; });
+  function assetOpts(v, pi, si) { var L = S.assets.filter(function (a) { return !isIR(a); }).map(function (a) { return [a.id, a.name || KN[a.kind]]; });
     (S.plans[pi] ? S.plans[pi].sents : []).forEach(function (x, j) { if (j < si && x.verb === 'buy' && x.buy) L.push([x.buy.id, (x.buy.name || KN[x.buy.kind]) + '(산 것)']); }); return opt(L, v); }
   function inp(path, v, cls, type, ph) { return '<input type="' + (type || 'text') + '" class="' + (cls || '') + '" data-p="' + path + '" value="' + esc(v == null ? '' : v) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (type === 'number' ? ' inputmode="decimal"' : '') + '>'; }
   function eokInp(path, v, cls, ph) { return '<input type="text" inputmode="decimal" class="' + (cls || 'w5') + '" data-p="' + path + '" data-t="eok" value="' + esc(eokIn(v)) + '" placeholder="' + esc(ph || '억') + '">'; }
   function chk(path, v, lab) { return '<label><input type="checkbox" data-p="' + path + '" data-t="bool"' + (v ? ' checked' : '') + '>' + esc(lab) + '</label>'; }
 
   
-  var KG = [['home', '아파트·주택', ['house', 'officetel']], ['re', '땅·건물', ['bldg', 'land']], ['co', '회사 주식', ['stock', 'corp']], ['fin', '현금·금융', ['cash', 'listed']]];
+  var KG = [['home', '아파트·주택', ['house', 'officetel']], ['re', '땅·건물', ['bldg', 'land']], ['co', '회사 주식', ['stock', 'corp']], ['fin', '현금·금융', ['cash', 'listed']], ['ir', '보험·퇴직금', ['ins', 'ret']]];
   function kgOf(k) { for (var i = 0; i < KG.length; i++) if (KG[i][2].indexOf(k) >= 0) return KG[i]; return KG[0]; }
   var GOALS = [['give', '자녀에게 넘기고 싶다'], ['sell', '팔고 싶다'], ['none', '세금만 알고 싶다']];
   var OPEN = {};   
@@ -210,7 +271,7 @@
   function personOf(id) { return S.people.filter(function (p) { return p.id === id; })[0]; }
   function astOf(id) { return S.assets.filter(function (x) { return x.id === id; })[0]; }
   function isMinor(p) { return p.rel !== 'corp' && p.age !== '' && p.age != null && +p.age < 19; }
-  var EZN = { house: '집', officetel: '오피스텔', bldg: '땅·건물', land: '땅', cash: '현금·예금', listed: '상장주식', stock: '회사 주식', corp: '법인 지분' };
+  var EZN = { house: '집', officetel: '오피스텔', bldg: '땅·건물', land: '땅', cash: '현금·예금', listed: '상장주식', stock: '회사 주식', corp: '법인 지분', ins: '사망보험금', ret: '퇴직금' };
   function aLab(a) { return !a.name || a.name === KN[a.kind] ? EZN[a.kind] : a.name.indexOf(KN[a.kind]) === 0 ? EZN[a.kind] + a.name.slice(KN[a.kind].length) : a.name; }
   function isHalf(a) { var ow = a.owners || [], sp = spouseP(); return !!sp && ow.length === 2 && ow.some(function (o) { return o.who === 'me'; }) && ow.some(function (o) { return o.who === sp.id; }) && +ow[0].pct === 50 && +ow[1].pct === 50; }
   
@@ -225,7 +286,7 @@
     if (d.rel === 'parent') { if (p.rel === 'me' || p.rel === 'sibling') return '자녀'; if (p.rel === 'parent') return '배우자'; if (p.rel === 'spouse') return '사위·며느리'; if (p.rel === 'child') return '손주'; }
     return RN[p.rel]; }
   function pn(p) { return p ? p.name || RN[p.rel] : ''; }
-  function ownLab(a) { var ow = a.owners || [], d = decP(); if (!ow.length) return '명의 ?';
+  function ownLab(a) { var ow = a.owners || [], d = decP(); if (isIR(a)) return ow.length ? ow.map(function (o) { return nm(o.who) + (ow.length > 1 ? ' ' + Math.round(+o.pct * 10) / 10 + '%' : ''); }).join(', ') + ' 받음' : '법정상속분대로 받음'; if (!ow.length) return '명의 ?';
     if (ow.length === 1 && +ow[0].pct === 100) { var p = personOf(ow[0].who); return p && p.id === d.id ? pn(p) + ' 단독' : nm(ow[0].who) + ' 명의'; }
     return ow.map(function (o) { return nm(o.who) + ' ' + o.pct + '%'; }).join(', '); }
   function astTxt(a) { return aLab(a) + ' ' + (+a.value > 0 ? eok(a.value) : '?억') + '(' + ownLab(a) + ')'; }
@@ -240,7 +301,7 @@
     function rk(q) { if (!q) return 999; if (q.id === S.decedent) return 0; if (q.rel === 'child') return 100 + K.indexOf(q.id) * 10; var ci = K.indexOf(q.of); if ((q.rel === 'inlaw' || q.rel === 'grand') && ci >= 0) return 100 + ci * 10 + (q.rel === 'inlaw' ? 1 : 2); return RK[q.rel] != null ? RK[q.rel] : 930; }
     return list.map(function (x, i) { var q = x && x.rel ? x : P0.filter(function (p) { return p.id === (x.who || x.id || x); })[0]; return { x: x, r: rk(q), i: i }; }).sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (o) { return o.x; }); }
   window.ISV2_FAMSORT = famSort;
-  function ownChipsHtml(a, act, extra) { var ow = a.owners || [], d = S.decedent, L = S.people.filter(function (q) { return q.alive !== false || ow.some(function (o) { return o.who === q.id; }); }); L = famSort(L);
+  function ownChipsHtml(a, act, extra) { var ow = a.owners || [], d = S.decedent, L = S.people.filter(function (q) { return (q.alive !== false || ow.some(function (o) { return o.who === q.id; })) && !(isIR(a) && (q.id === d || q.rel === 'corp')); }); L = famSort(L);
     return '<div class="ocs">' + L.map(function (q) { var o = ow.filter(function (x) { return x.who === q.id; })[0]; return ch(act, q.id, !!o, esc(pn(q)), extra); }).join('') + '</div>'; }
   function holdChipsHtml(c) { var hs = c.holders || [], L = S.people.filter(function (q) { return q.rel !== 'corp' && q.id !== S.decedent && (q.alive !== false || hs.some(function (o) { return o.who === q.id; })); }); L = famSort(L);
     return '<div class="ocs">' + L.map(function (q) { return ch('hold3', q.id, hs.some(function (o) { return o.who === q.id; }), esc(pn(q)), ' data-c="' + esc(c.id) + '"'); }).join('') + '</div>'; }
@@ -271,11 +332,12 @@
     h += '<p class="hl" id="heirL">' + heirTxt() + '</p>';
     
     var has = function (a, id) { return (a.owners || []).some(function (o) { return o.who === id; }); };
-    var dA = S.assets.filter(function (a) { return has(a, d.id) || !(a.owners || []).length; }), sA = spo ? S.assets.filter(function (a) { return dA.indexOf(a) < 0 && has(a, spo.id); }) : [], oA = S.assets.filter(function (a) { return dA.indexOf(a) < 0 && sA.indexOf(a) < 0; });
-    var at = function (a) { return tk('sh', 'asset:' + a.id, esc(astTxt(a)), aOk(a) ? '' : 'q'); };
+    var irL = S.assets.filter(isIR), dA = S.assets.filter(function (a) { return !isIR(a) && (has(a, d.id) || !(a.owners || []).length); }), sA = spo ? S.assets.filter(function (a) { return !isIR(a) && dA.indexOf(a) < 0 && has(a, spo.id); }) : [], oA = S.assets.filter(function (a) { return !isIR(a) && dA.indexOf(a) < 0 && sA.indexOf(a) < 0; });
+    var at = function (a) { return tk('sh', 'asset:' + a.id, esc(astTxt(a)), aOk(a) || (isIR(a) && +a.value > 0) ? '' : 'q'); };
     h += '<p>' + dn + ' 명의 재산 ' + (dA.length ? dA.map(at).join(', ') + ' ' + dA.length + '건 ' + tk('addA2', null, '+ 재산', 'add') : tk('addA2', null, '+ 재산 넣기', 'q')) + '</p>';
     if (sA.length) h += '<p class="ol">' + esc(pn(spo)) + ' 명의 재산<span class="rl">(2차 상속 때 봄)</span> ' + sA.map(at).join(', ') + '</p>';
     if (oA.length) h += '<p class="ol">그 밖 명의 ' + oA.map(at).join(', ') + '</p>';
+    if (irL.length) h += '<p class="ol">사망보험금·퇴직금<span class="rl">(상속재산으로 봄)</span> ' + irL.map(at).join(', ') + '</p>';   
     
     var PS = S.past || [];
     h += '<p class="ol" id="pastL">10년 안 이미 준 것 ' + (PS.length ? PS.map(function (x) { return tk('sh', 'past:' + x.id, esc(pastTxt(x)), +x.amount > 0 && personOf(x.to) ? '' : 'q'); }).join(', ') + ' ' : '') + tk('addPast', null, PS.length ? '+ 더' : '+ 이미 준 것', PS.length ? 'add' : 'add') + '</p>';
@@ -321,7 +383,8 @@
       h += shHead(aLab(a), '무엇 → 명의(소유자) → 시가 순서로 누르면 끝 · 상속재산 = 피상속인 지분만');
       h += '<div class="ezs">무엇이에요?</div><div class="chips n4 sm">' + KG.map(function (k) { return '<button class="chip" type="button" data-act="kindG2" data-a="' + esc(a.id) + '" data-g="' + k[0] + '" aria-pressed="' + (k === g) + '">' + k[1] + '</button>'; }).join('') + '</div>';
       
-      h += '<div class="ezs">누구 명의예요? <small>누르면 넣고, 다시 누르면 빼요 · 여러 명 = 똑같이</small></div>' + ownChipsHtml(a, 'own3', ' data-a="' + esc(a.id) + '"') + shareLine(a.owners, a.id, 'own');
+      h += '<div class="ezs">' + (isIR(a) ? '누가 받아요? <small>빈칸 = 법정상속분대로 · 여러 명 = 똑같이</small>' : '누구 명의예요? <small>누르면 넣고, 다시 누르면 빼요 · 여러 명 = 똑같이</small>') + '</div>' + ownChipsHtml(a, 'own3', ' data-a="' + esc(a.id) + '"') + ((a.owners || []).length || !isIR(a) ? shareLine(a.owners, a.id, 'own') : '');
+      if (a.kind === 'ins') h += '<div class="ezs">피상속인이 낸 보험료 비율 <small>빈칸 = 100%(전부 상속재산)</small></div><div class="row"><label><input type="number" class="w5" data-p="assets.' + ai + '.payPct" data-t="num" value="' + esc(a.payPct === '' || a.payPct == null ? '' : a.payPct) + '" placeholder="100" aria-label="피상속인이 낸 보험료 비율">%</label></div>';
       svSync(a); var vE = +a.value / EOK || 0, svOn = a.kind === 'stock' && a.sv && a.sv.on, dis = svOn ? ' disabled' : '';
       h += '<div class="ezs">시가는요? <small>' + (a.kind === 'stock' ? '그냥 적으면 산 값(취득가)에서 이만큼 커진 걸로 봐요 · 「추가 기입」에서 주식을 평가하면 그 값으로 바뀜' : '막대로 맞추거나 숫자 칸에 직접 · 100억 넘으면 숫자 칸') + '</small></div>';
       if (svOn) h += '<div class="svr" data-svtop="' + esc(a.id) + '"><b>주식 평가액 반영 : ' + eok(a.value) + ' · 위 시가 대신</b><small>적어 둔 시가 ' + (+a.sv.mkt > 0 ? eok(a.sv.mkt) : '없음') + ' · 「추가 기입」 평가 칸을 비우면 다시 그 값</small></div>';
@@ -336,7 +399,7 @@
       h += '<div class="chips' + (hasG ? '' : ' n3') + '">' + ch('goal2', 'give', S.goal === 'give' && !(hasG && S.gTo), gl0) + (hasG ? ch('goal2', 'giveG', S.goal === 'give' && S.gTo, '자녀·손주에게 사전 이전') : '') + ch('goal2', 'sell', S.goal === 'sell', '제3자 양도(매매)') + ch('goal2', 'none', S.goal === 'none', '현행 유지(세액만)') + '</div>';
       h += '<div class="hint" style="margin-top:8px">' + esc(goalHint()) + '</div>';
       h += more('plan', S.goal === 'custom' ? '직접 고르기 ✓ 쓰는 중' : '직접 고르기', '누가, 무엇을, 누구에게, 언제 — 문장으로 안을 여러 개', plansEditor());
-      h += more('set', '계산 가정(선택)', '상속개시 시점, 기준일, 값 오름률', '<div class="row"><label>상속개시 ' + inp('years', S.years, 'w4', 'number') + '년 뒤</label><label>기준일 ' + inp('date', S.date, '', 'date') + '</label><label>부동산 오름 연 ' + inp('gProp', S.gProp, 'w4', 'number') + '%</label><label>현금·주식 오름 연 ' + inp('gOther', S.gOther, 'w4', 'number') + '%</label></div>');
+      h += more('set', '계산 가정(선택)', '상속개시 시점, 기준일', '<div class="row"><label>상속개시 ' + inp('years', S.years, 'w4', 'number') + '년 뒤</label><label>기준일 ' + inp('date', S.date, '', 'date') + '</label></div><div class="hint">오름률(예금 이자, 주식, 부동산, 물가) = 결과 맨 위 「오름률 가정」 칸</div>');
       h += shDone(); }
     else if ((m = /^past:(.+)$/.exec(v))) { var px = (S.past || []).filter(function (z) { return z.id === m[1]; })[0]; if (!px) { closeSheet(); return; } var pi2 = S.past.indexOf(px), pb = 'past.' + pi2, fr0 = px.from || S.decedent, ago = agoOf(px.date);
       h += shHead('이미 준 것(사전증여)', '오늘 전에 이미 한 증여 · 상속개시 전 상속인 10년, 그 밖 5년 안이면 상속재산에 더하고 그때 증여세는 빼 줘요(증여세액공제) · 앞으로 줄 증여와 10년 합산');
@@ -345,9 +408,9 @@
       h += '<div class="ezv"><span class="lb">직접</span><label class="in"><input type="text" inputmode="decimal" class="v" data-p="' + pb + '.amount" data-t="eok" value="' + esc([0.5, 1, 3, 5, 10, 20].indexOf(+px.amount / EOK) >= 0 ? '' : eokIn(px.amount)) + '" placeholder="예 2.5" aria-label="이미 준 금액 직접(억)"><b>억</b></label></div>';
       h += '<div class="ezs">언제예요? <small>모르면 1년 전으로 봐요(합산·가산 되는 쪽)</small></div><div class="chips n4 sm">' + [1, 3, 5, 7, 9, 11].map(function (n) { return ch('pAgo', n, ago === n && px.date === agoDate(n), n + '년 전', ' data-pid="' + esc(px.id) + '"'); }).join('') + '</div>';
       h += '<div class="row" style="margin-top:6px"><label>증여일 ' + inp(pb + '.date', px.date, '', 'date') + '</label></div>';
-      h += more('pastD', '더 정확히(선택)', '준 사람, 그때 증여세 산출세액, 그때 받은 증여재산공제 · 비우면 엔진이 그때 날짜로 계산',
+      h += more('pastD', '더 정확히(선택)', '준 사람, 그때 증여세 산출세액, 그때 받은 증여재산공제 · 비우면 그때 날짜로 자동 계산',
         '<div class="row"><label>준 사람 <select data-p="' + pb + '.from" data-re="1" aria-label="준 사람">' + opt(S.people.filter(function (q) { return q.rel !== 'corp'; }).map(function (q) { return [q.id, pn(q) + (q.id === S.decedent ? '(피상속인)' : '')]; }), fr0) + '</select></label></div>' +
-        '<div class="row"><label>그때 증여세 산출세액 ' + eokInp(pb + '.tax', px.tax, 'w5', '모름') + '억</label><label>그때 받은 증여재산공제 ' + eokInp(pb + '.ded', px.ded, 'w5', '모름') + '억</label></div>' +
+        '<div class="row"><label>그때 증여세 산출세액 ' + eokInp(pb + '.tax', px.tax, 'w5', '모름') + '억</label><label>그때 받은 증여재산공제 ' + eokInp(pb + '.ded', px.ded, 'w5', '모름') + '억</label></div>' + (px.tax !== '' && px.tax != null && +px.amount > 0 && +px.tax > +px.amount * 0.5 ? '<div class="ex" id="pastTaxW">⚠ 그때 증여세 산출세액 ' + eok(+px.tax) + ' > 증여재산가액 ' + eok(+px.amount) + '의 50%(증여세 최고세율) — 값을 다시 확인해 주세요(너무 크면 증여세액공제가 부풀어 상속세가 줄어 보임)</div>' : '') +
         '<div class="hint">피상속인이 아닌 사람(예 배우자)이 준 것은 상속재산에 안 더하고, 앞으로 줄 증여와 10년 합산(직계존속이면 그 배우자 포함)에만 써요</div>');
       h += shDone('<button class="btn x" type="button" data-act="rmPast" data-pid="' + esc(px.id) + '">이 증여 빼기</button>'); }
     else if (v === 'samples') { h += shHead('예시 가족 보기', '누르면 그 가족으로 바뀌어요 · 모두 가상');
@@ -355,7 +418,7 @@
     $('lens').innerHTML = h; $('lensBg').classList.add('on'); $('lens').scrollTop = keep; }
 
   function goalHint() {
-    if (S.goal === 'give') { var T = goalTargets(); return T.length ? '수증자(가계도 체크) 「' + T.map(nm).join(', ') + '」 — 사전증여, 부담부증여, 양도(매매), 저가양도(상증법 §35 한도 안), 법인 현물출자 후 증여·양도, 상속(그대로) 중 방법과 시기(지금 ~ ' + (S.years - 1) + '년 뒤)를 엔진이 모두 돌려 총부담 세액이 가장 적은 쪽을 고름' : Array.isArray(S.recv) ? '받을 사람(수증자)을 가계도 상자에서 체크해 주세요' : '수증자(자녀 등)를 가족에 더해 주세요'; }
+    if (S.goal === 'give') { var T = goalTargets(); return T.length ? '수증자(가계도 체크) 「' + T.map(nm).join(', ') + '」 — 사전증여, 부담부증여, 양도(매매), 저가양도(상증법 §35 한도 안), 법인 현물출자 후 증여·양도, 상속(그대로) 중 방법과 시기(지금 ~ ' + (S.years - 1) + '년 뒤)를 모두 돌려 총부담 세액이 가장 적은 쪽을 고름' : Array.isArray(S.recv) ? '받을 사람(수증자)을 가계도 상자에서 체크해 주세요' : '수증자(자녀 등)를 가족에 더해 주세요'; }
     if (S.goal === 'sell') return pn(decP()) + ' 명의 부동산과 회사 주식을 지금 제3자에게 양도(양도가액 = 시가)한다고 보고 현행 유지와 비교';
     if (S.goal === 'none') return '이전 없이 ' + S.years + '년 뒤 상속개시까지 보유세 등과 상속세만 계산';
     return '직접 정한 안 ' + S.plans.length + '개로 계산 · 위 칩을 누르면 그 안으로 바뀜'; }
@@ -389,7 +452,7 @@
     if (S.goal === 'give' && S.g3 && S.g3.off) mine = mine.filter(function (a) { return !S.g3.off[a.id]; });   
     if (S.goal === 'none') { S.plans = []; return; }
     if (S.goal === 'give') { var T = goalTargets(); var rl = function (id) { var q = S.people.filter(function (p) { return p.id === id; })[0]; return q && q.rel; };
-      S.plans = T.length && mine.length ? [{ name: (T.every(function (id) { return rl(id) === 'child'; }) ? '자녀' : T.every(function (id) { return rl(id) === 'child' || rl(id) === 'grand'; }) ? '자녀·손주' : T.map(nm).join(', ')) + '에게 사전 이전(방법·시기 = 엔진 비교)', sents: mine.map(function (a) { return { verb: 'give', from: dec, items: [{ asset: a.id }], to: (function () { var L = Array.isArray(S.recv) ? recvShares() : []; return L.length > 1 && !recvSame(L) ? L.map(function (o) { return { who: o.who, pct: o.pct }; }) : T.map(function (id) { return { who: id }; }); })(), when: '' }; }) }] : []; return; }
+      S.plans = T.length && mine.length ? [{ name: (T.every(function (id) { return rl(id) === 'child'; }) ? '자녀' : T.every(function (id) { return rl(id) === 'child' || rl(id) === 'grand'; }) ? '자녀·손주' : T.map(nm).join(', ')) + '에게 사전 이전(방법·시기 = 자동 비교)', sents: mine.map(function (a) { return { verb: 'give', from: dec, items: [{ asset: a.id }], to: (function () { var L = Array.isArray(S.recv) ? recvShares() : []; return L.length > 1 && !recvSame(L) ? L.map(function (o) { return { who: o.who, pct: o.pct }; }) : T.map(function (id) { return { who: id }; }); })(), when: '' }; }) }] : []; return; }
     if (S.goal === 'sell') { var sl = mine.filter(function (a) { return a.kind !== 'cash' && a.kind !== 'listed'; }); S.plans = sl.length ? [{ name: '지금 제3자 양도', sents: sl.map(function (a) { return { verb: 'sell', from: dec, items: [{ asset: a.id }], to: [], when: 0 }; }) }] : []; } }
 
   
@@ -414,18 +477,22 @@
     if (a.kind === 'house') h += '<div class="chips sm" style="margin-top:6px">' + [['y', '조정대상지역'], ['n', '조정대상지역 아님']].map(function (o) { return ch('rgA', o[0], (o[0] === 'y') === !!a.adj, o[1], ' data-a="' + esc(a.id) + '"'); }).join('') + '</div><div class="hint">조정대상지역 = 이 집을 사거나 받을 때 다주택 취득세 중과, 팔 때 양도세 중과 판정에 씀</div>';
     return h; }
   function astOne(i) { var a = S.assets[i], re = isRE(a.kind), fin = a.kind === 'cash' || a.kind === 'listed', b = 'assets.' + i;
-    var h = '<div class="row">' + inp(b + '.name', a.name, 'w9', 'text', '이름') + '<select data-p="' + b + '.kind" data-re="1" aria-label="자세한 종류">' + opt(Object.keys(KN).map(function (k) { return [k, KN[k]]; }), a.kind) + '</select></div><div class="row">';
+    var h = '<div class="row">' + inp(b + '.name', a.name, 'w9', 'text', '이름') + '<select data-p="' + b + '.kind" data-re="1" aria-label="자세한 종류">' + opt(Object.keys(KN).filter(function (k) { return (k === 'ins' || k === 'ret') === isIR(a); }).map(function (k) { return [k, KN[k]]; }), a.kind) + '</select></div><div class="row">';
+    if (isIR(a)) return h.slice(0, -('<div class="row">'.length));   
     if (re) { var sdf = stdDef(a); h += '<label>공시가격 ' + eokInp(b + '.std', a.std, 'w5', sdf != null ? String(Math.round(sdf / EOK * 100) / 100) : '모름') + '억</label>'; }
     if (a.kind === 'stock') h += '<label>주식 수 <input type="number" class="w7" data-p="' + b + '.shares" data-t="num" value="' + esc(+a.shares > 0 ? a.shares : '') + '" placeholder="10000" aria-label="주식 수">주</label><label>주당 산 값 <input type="number" class="w7" data-p="' + b + '.acqPer" data-t="num" value="' + esc(+a.acqPer > 0 ? a.acqPer : '') + '" placeholder="5000" aria-label="주당 산 값">원</label>';
     if (!fin) h += '<label>산 값' + (a.kind === 'stock' ? '(합계)' : '') + ' ' + eokInp(b + '.acq', a.acq, 'w5', a.kind === 'stock' ? String(Math.round(svSh(a) * svPer(a) / EOK * 10000) / 10000) : acqDef(a) != null ? String(Math.round(acqDef(a) / EOK * 100) / 100) : '모름') + '억</label><label>산 날 <input type="text" inputmode="numeric" class="w7" data-p="' + b + '.acqDate" data-t="ymd" value="' + esc(a.acqDate || '') + '" placeholder="' + esc((acqDateDef() || '2001-01-01').replace(/-/g, '')) + '" aria-label="산 날"></label>';
     if (!fin) h += '<label>대출 ' + eokInp(b + '.debt', a.debt, 'w5', '0') + '억</label>';
-    if (re) h += '<label>임대보증금 ' + eokInp(b + '.deposit', a.deposit, 'w5', depDef(a) != null ? String(Math.round(depDef(a) / EOK * 100) / 100) : '0') + '억</label>';
-    if (re) h += '<label>연 임대료 ' + eokInp(b + '.rent', a.rent, 'w5', rentDef(a) != null ? String(Math.round(rentDef(a) / EOK * 100) / 100) : '0') + '억</label>';   
-    if (a.kind === 'house') h += '<label>산 사람 거주 ' + inp(b + '.hRes', a.hRes, 'w4', 'number') + '년</label>';   
+    var hLv = HRon() && isHs(a) ? liveOf(a) : null, hDp = hLv === false ? hDepDef(a) : null, hRt = hLv === false ? hRentDef(a) : null;   
+    if (re) h += '<label>임대보증금 ' + eokInp(b + '.deposit', a.deposit, 'w5', depDef(a) != null ? String(Math.round(depDef(a) / EOK * 100) / 100) : hDp != null ? String(Math.round(hDp / EOK * 100) / 100) : '0') + '억</label>';
+    if (re) h += '<label>연 임대료 ' + eokInp(b + '.rent', a.rent, 'w5', rentDef(a) != null ? String(Math.round(rentDef(a) / EOK * 100) / 100) : hRt != null ? String(Math.round(hRt / EOK * 10000) / 10000) : '0') + '억</label>';   
+    if (a.kind === 'house') h += '<label>' + (hLv === false ? '예전에 산 기간 ' : '산 사람 거주 ') + inp(b + '.hRes', a.hRes, 'w4', 'number', hLv === true && engA(a) && engA(a).hResAuto ? String(engA(a).hRes) : '') + '년</label>';   
     if (a.kind === 'officetel') h += chk(b + '.homeUse', a.homeUse, '주거용');
     if (a.kind === 'stock' || a.kind === 'corp') h += chk(b + '.sme', a.sme !== false, '중소기업');
     h += '</div>';
-    var gs0 = []; if (acqDef(a) != null && blankV(a.acq)) gs0.push('산 값 = 시가 × 20% = ' + eok(acqDef(a))); if (!fin && acqDateNo(a) && acqDateDef()) gs0.push('산 날 = 15년 전(' + acqDateDef() + ' · 장기보유특별공제 반영)'); if (depDef(a) != null && blankV(a.deposit)) gs0.push('임대보증금 = 시가 × 3%(연 임대수익 3% 가정의 1년치) = ' + eok(depDef(a))); if (rentDef(a) != null && blankV(a.rent)) gs0.push('연 임대료 = 시가 × 3% = ' + eok(rentDef(a)) + '(지금부터 · 받는 사람 소득에 합쳐 종합과세)');
+    var gs0 = []; if (acqDef(a) != null && blankV(a.acq)) gs0.push('산 값 = 시가 × 20% = ' + eok(acqDef(a))); if (!fin && acqDateNo(a) && acqDateDef()) gs0.push('산 날 = ' + ACQ_YEARS + '년 전(' + acqDateDef() + ' · 장기보유특별공제 반영)'); if (depDef(a) != null && blankV(a.deposit)) gs0.push('임대보증금 = 시가 × 3%(연 임대수익 3% 가정의 1년치) = ' + eok(depDef(a))); if (rentDef(a) != null && blankV(a.rent)) gs0.push('연 임대료 = 시가 × 3% = ' + eok(rentDef(a)) + '(지금부터 · 받는 사람 소득에 합쳐 종합과세)');
+    if (hDp != null && blankV(a.deposit)) gs0.push('임대보증금 = 시가 × ' + Math.round(ISV.R.houseJeonse * ISV.R.houseDepShare * 1000) / 10 + '% = ' + eok(hDp) + '(전세 환산가 = 시가 × ' + Math.round(ISV.R.houseJeonse * 100) + '% 의 절반 · KB부동산 서울 아파트 전세가율 50.92%, 2026년 1월)'); if (hRt != null && blankV(a.rent)) gs0.push('연 임대료 = (전세 환산가 − 보증금) × ' + Math.round(ISV.R.houseConv * 10000) / 100 + '% = ' + eok(hRt) + '(법정 전월세전환율 = 기준금리 3.25% + 2% · 주택임대차보호법 §7의2, 시행령 §9②)');
+    if (hLv === true) h += '<div class="asmx">거주 연수 = 양도세 1세대 1주택 거주 요건, 종부세 1주택 공제(14억)와 거주 기간 세액공제에 같이 쓰임 · 빈칸 = 보유 기간 내내 거주(가정)</div>'; else if (hLv === false) h += '<div class="asmx">거주 아닌 주택 = 임대 놓은 집으로 계산(종부세 거주 공제 없음) · 예전에 산 기간을 넣으면 양도세 장기보유특별공제(소득세법 §95② 표2)에 씀 · 재산 줄 「거주」를 누르면 바뀜</div>';
     if (gs0.length) h += '<div class="asmx">가정 : ' + esc(gs0.join(' · ')) + ' · 실제 값을 적으면 그 값으로 계산</div>';
     if (re && stdNo(a)) h += '<div class="asmx">가정 : 공시가격 = ' + esc(stdRateLab(a)) + (stdDef(a) != null ? ' = ' + eok(stdDef(a)) : '') + ' · 쓰는 곳 = 보유세(재산세·종부세), 상속 취득세, 증여 취득세</div>';
     
@@ -450,14 +517,14 @@
         if (a.cohab) h += '<div class="hint">동거주택 상속공제(최대 6억) = 그 자녀가 상속받는 몫 − 그 몫 대출 · 요건 = 10년 이상 한 집에서 동거, 그동안 1세대 1주택, 그 자녀 무주택 · 다른 집이 있으면 0</div>'; } }
     if (+a.debt > 0) h += '<div class="hint">대출(금융회사) = 상속 때 금융채무 → 순금융재산에서 뺌(상증령 §19④) · 임대보증금은 금융채무 아님</div>';
     return h; }
-  function plansEditor() { var h = '<div class="hint">「아무것도 안 함」은 늘 기준으로 함께 계산 · 「어떻게」는 엔진이 모든 방법을 돌려 고름 · 「언제」를 비우면 엔진이 찾음</div>';
+  function plansEditor() { var h = '<div class="hint">「아무것도 안 함」은 늘 기준으로 함께 계산 · 「어떻게」는 모든 방법을 돌려 세금 합이 가장 적은 것으로 추천 · 「언제」를 비우면 자동</div>';
     S.plans.forEach(function (pl, pi) {
       h += '<div class="plan"><div class="hd"><span class="tag">안 ' + (pi + 1) + '</span>' + inp('plans.' + pi + '.name', pl.name, 'wn') + '<button class="btn x" data-act="rmPl" data-i="' + pi + '">안 빼기</button></div>';
       pl.sents.forEach(function (x, si) { h += sentHtml(pi, si, x); });
       h += '<div class="row">' + VB.map(function (v) { return '<button class="btn" data-act="addS" data-i="' + pi + '" data-verb="' + v[0] + '">+ ' + esc(v[1]) + '</button>'; }).join('') + '</div></div>'; });
     return h + '<div class="row"><button class="btn acc" data-act="addPl">+ 안 더하기</button></div>'; }
 
-  function whenSel(b, x, canAuto, canInh) { var yo = []; if (canAuto) yo.push(['', '엔진이 찾음']); for (var y = 0; y < Math.max(1, +S.years); y++) yo.push([y, y === 0 ? '지금' : y + '년 뒤']); if (canInh) yo.push(['inherit', '상속 때']);
+  function whenSel(b, x, canAuto, canInh) { var yo = []; if (canAuto) yo.push(['', '자동']); for (var y = 0; y < Math.max(1, +S.years); y++) yo.push([y, y === 0 ? '지금' : y + '년 뒤']); if (canInh) yo.push(['inherit', '상속 때']);
     var v = x.when == null ? (canAuto ? '' : 0) : x.when; return '<select data-p="' + b + '.when" data-t="when">' + opt(yo, v) + '</select>'; }
   function itemsHtml(b, x, pi, si, one) { var h = '';
     x.items.forEach(function (it, j) { h += '<select data-p="' + b + '.items.' + j + '.asset">' + assetOpts(it.asset, pi, si) + '</select> ' + inp(b + '.items.' + j + '.pct', it.pct, 'w4', 'number', '100') + '<span class="w">%</span>' + (x.items.length > 1 ? ' <button class="btn x" data-act="rmI" data-i="' + pi + '" data-j="' + si + '" data-k="' + j + '">×</button>' : '') + ' '; });
@@ -530,9 +597,9 @@
     var h = '';
     if (ERR) { $('res').innerHTML = '<div class="card"><div class="ex"><b>계산 멈춤</b> — ' + esc(ERR) + '</div></div>'; return; }
     if (!R) { $('res').innerHTML = ''; return; }
-    if (!S.assets.some(aOk)) { $('res').innerHTML = '<div class="card" id="cWait"><h2>결과</h2><div class="hint" style="text-align:center">문장에서 재산 값을 넣으면 여기에 세금이 나와요</div></div>'; return; }
-    h += tabBar() + tpOpen(1) + nowCard() + '</div>';   
-    h += tpOpen(2) + g2Card() + (TAB === 2 ? b2Card() : '') + '</div>' + tpOpen(3) + (TAB === 3 ? p3Card() : '') + g3Card();   
+    if (!S.assets.some(aOk)) { $('res').innerHTML = '<div class="card" id="cWait"><h2>결과</h2><div class="gx-sub" style="text-align:center">위 「재산」에 시가를 넣으면 여기에 세금이 나와요</div></div>'; return; }
+    h += tabBar() + rateBox() + tpOpen(1) + nowCard() + '</div>';   
+    h += tpOpen(2) + g2Card() + (TAB === 2 ? b2Card() : '') + '</div>' + tpOpen(3) + g3Card() + (TAB === 3 ? p3Card() : '');      
     var base = R.plans[0], P = R.plans[SEL] || base, maxT = Math.max.apply(null, R.plans.map(function (p) { return p.total; })) || 1, MN = R.MN || {};
     var bp = R.plans.filter(function (p) { return p.key === R.best; })[0] || base, bd = bp.total - base.total, GI = !!R.gbrIn, GIc = GI ? ' <span class="chip">건보료 포함</span>' : '';   
     
@@ -545,10 +612,15 @@
     h += '</div>';
     
     h += '<div class="card" id="cSum"><h2>안끼리 세금 합 비교' + (GI ? ' <span class="tag">건보료 포함</span>' : '') + '</h2><div class="cmp">';
+    var XP = R.plans.map(function (p) { return xOf(p, R.N); }), x2ok = XP.every(function (x) { return !!x.sec; });
     R.plans.forEach(function (p, i) { var d = p.total - base.total;
       h += '<button type="button" class="pc' + (i === SEL ? ' on' : '') + (p.key === R.best ? ' best' : '') + '" data-sel="' + i + '" aria-pressed="' + (i === SEL) + '"><span class="nm">' + esc(i ? p.name : '현행 유지(기준)') + (p.key === R.best && R.plans.length > 1 ? '<span class="best-t">추천</span>' : '') + '</span><span class="tt" data-won="' + p.total + '" data-k="total.' + i + '">' + eok(p.total) + '</span>' +
         '<span class="bk"><i style="width:' + Math.max(1, p.total / maxT * 100).toFixed(2) + '%"></i></span>' +
-        (i ? '<span class="df ' + (d <= 0 ? 'dn' : 'up') + '" data-won="' + d + '" data-k="diff.' + i + '">' + (d <= 0 ? '▼' + eok(-d) + ' 적음' : '▲' + eok(d) + ' 많음') + '</span>' : '<span class="df">기준(아무것도 안 함)</span>') + '</button>'; });
+        (i ? '<span class="df ' + (d <= 0 ? 'dn' : 'up') + '" data-won="' + d + '" data-k="diff.' + i + '">' + (d <= 0 ? '▼' + eok(-d) + ' 적음' : '▲' + eok(d) + ' 많음') + '</span>' : '<span class="df">기준(아무것도 안 함)</span>') +
+        (XP[i].sec ? '<span class="x2">2차 포함 합 <b data-won="' + XP[i].sec.all + '" data-k="all2.' + i + '">' + eok(XP[i].sec.all) + '</b></span>' : '') + (XP[i].pay || XP[i].yu.length ? '<span class="x2 w">' + [XP[i].pay ? '⚠ 낼 현금 ' + eok(XP[i].pay.short) + ' 부족' : '', XP[i].yu.length ? '⚠ 유류분 부족(추정) ' + XP[i].yu.length + '명' : ''].filter(Boolean).join(' · ') + '</span>' : '') + '</button>'; });
+    if (x2ok && R.plans.length > 1) { var m1 = 0, m2 = 0; R.plans.forEach(function (p, i) { if (p.total < R.plans[m1].total) m1 = i; if (XP[i].sec.all < XP[m2].sec.all) m2 = i; });
+      if (m1 !== m2) h += '<div class="ex" id="sec2Flip">⚠ 2차 상속까지 보면 <b>' + esc(m2 ? R.plans[m2].name : '현행 유지') + '</b> 안이 가장 적음(2차 포함 합 ' + eok(XP[m2].sec.all) + ') · 순위는 세금 합(1차까지) 기준 그대로</div>'; }
+    h += xWarn(XP[SEL] || XP[0], 'sel');
     if (TAB === 3 && S.p3 && S.p3.how) { var cA = astOf(S.p3.asset), cO = cA ? p3Get(S.p3.how, cA.id, R.N) : null, cN = '고객 선택 : ' + (cA ? aLab(cA) + ' ' : '') + (P3M.filter(function (x) { return x[0] === S.p3.how; })[0] || [0, S.p3.how])[1];
       if (cA && !cO) { clearTimeout(CQ); CQ = setTimeout(function () { p3Calc(S.p3.how, cA.id, R.N); if (TAB === 3) renderRes(); }, 60); h += '<div class="pc cust"><span class="nm">' + esc(cN) + '<span class="best-t cu">고객 선택</span></span><span class="tt hint">계산 중…</span></div>'; }
       else if (cO && cO.total != null) { var cd = cO.total - base.total;
@@ -566,8 +638,8 @@
     h += '<details class="more" data-open="lines"' + (OPEN.lines ? ' open' : '') + '><summary>표로 자세히 — ' + L.length + '줄 · 금액을 누르면 계산 과정</summary><div class="mb tw"><table>' + TH + '<tbody>' + L.map(lrow).join('') + (L.length ? '' : '<tr><td colspan="4" class="hint">낼 세금 없음</td></tr>') + '</tbody></table></div></details></div>';
     
     var dk = (R.defaults || []).filter(function (d) { return /모름/.test(d); }).length;
-    h += '<div class="asm" id="cAsm"><b>가정</b> : ' + R.N + '년 뒤 상속, 부동산 연 ' + S.gProp + '%, 현금·주식 연 ' + S.gOther + '% 오름' + (dk ? ', 안 넣은 칸 ' + dk + '개 = 세금이 많은 쪽 값' : '') + asmAcq() + ' · 세금 숫자 = 계산 엔진 값 그대로' +
-      '<details data-open="asm"' + (OPEN.asm ? ' open' : '') + '><summary>가정 ' + R.defaults.length + '개 모두 보기</summary><ul class="ls">' + R.defaults.map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('') + '</ul></details></div>';
+    h += '<div class="asm" id="cAsm"><b>가정</b> : ' + R.N + '년 뒤 상속, ' + rTxt() + (dk ? ', 안 넣은 칸 ' + dk + '개 = 세금이 많은 쪽 값' : '') + asmAcq() + ' · 세금 숫자 = 계산 엔진 값 그대로' +
+      '<details data-open="asm"' + (OPEN.asm ? ' open' : '') + '><summary>가정 ' + asmAll().length + '개 모두 보기</summary><ul class="ls">' + asmAll().map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('') + '</ul></details></div>';
     
     h += '<details class="det" id="cMore" data-open="res"' + (OPEN.res ? ' open' : '') + '><summary>자세히<small>세목, 상속 시점, 방법 순위, 사건마다, 해마다, 사람별, 챙겨 볼 것</small></summary><div class="db">';
     var taxes = []; R.plans.forEach(function (p) { Object.keys(p.byTax).forEach(function (k) { if (taxes.indexOf(k) < 0 && p.byTax[k]) taxes.push(k); }); });
@@ -589,7 +661,7 @@
     
     var mx = (P.sents || []).map(function (x, i) { return { x: x, i: i }; }).filter(function (z) { return z.x.how === 'incorp' && z.x.mix; });
     if (mx.length) {
-      h += '<div class="sec" id="cMix"><h4>현물출자 후 증여·양도 섞기 — 엔진이 찾은 비율</h4>';
+      h += '<div class="sec" id="cMix"><h4>현물출자 후 증여·양도 섞기 — 최선 비율</h4>';
       mx.forEach(function (z) { var m = z.x.mix, c = z.x.mixCheck, info = (P.mixes || {})[z.i] || {};
         h += '<div class="pp"><div><b>' + esc(sentLab(z.x)) + '</b> · ' + tw(z.x.when) + ' 설립</div><div class="mixg">' +
           [['지금 증여', m.g0], ['지금 양도', m.s0], ['5년 뒤 증여', m.g5], ['5년 뒤 양도', m.s5]].map(function (q) { return '<div><span class="hint">' + q[0] + '</span><b>' + (q[1] || 0) + '%</b></div>'; }).join('') + '</div>';
@@ -613,7 +685,9 @@
           h += '<div><span class="hint">해마다 세금 전</span><b data-won="' + yv(b0) + '" data-k="ev.' + SEL + '.' + j + '.before">' + eok(yv(b0)) + '</b></div><div><span class="hint">해마다 세금 후</span><b data-won="' + yv(a0) + '" data-k="ev.' + SEL + '.' + j + '.after">' + eok(yv(a0)) + '</b></div><div><span class="hint">해마다 차이</span><b class="' + (d <= 0 ? 'dn' : 'up') + '">' + (d === 0 ? '변화 없음' : d < 0 ? '▼' + eok(-d) : '▲' + eok(d)) + '</b></div>'; }
         h += '</div>';
         if (b0) h += '<div class="hint">해마다 = 보유세(재산세 + 종부세 · 사람별 합산) ' + eok(b0.hold) + ' → ' + eok(a0.hold) + ', 임대소득세 ' + eok(b0.rtx) + ' → ' + eok(a0.rtx) + (NOGB ? '' : ' · 건보료' + (GI ? '' : '(참고)') + ' ' + eok(b0.gbr) + ' → ' + eok(a0.gbr)) + ' · 그 해 법령·값</div>';
-        if (e.lines && e.lines.length) h += '<ul class="ls">' + e.lines.filter(function (l) { return !l.ref; }).map(function (l) { return '<li>' + esc(l.tax) + ' ' + esc(nm(l.who)) + ' ' + eok(l.amt) + '</li>'; }).join('') + '</ul>';
+        if (e.lines && e.lines.length) { var eK = {}, eL = [];   
+          e.lines.filter(function (l) { return !l.ref; }).forEach(function (l) { var mk = l.id === 'cgt' ? l.tax + '|' + l.who + '|' + String(l.note || '').split(' ')[0] : ''; if (mk && eK[mk]) { eK[mk].amt += l.amt; eK[mk].n++; } else eL.push(eK[mk || ('_' + eL.length)] = { tax: l.tax, who: l.who, amt: l.amt, n: 1 }); });
+          h += '<ul class="ls">' + eL.map(function (l) { return '<li>' + esc(l.tax) + (l.n > 1 ? '(' + l.n + '줄 합)' : '') + ' ' + esc(nm(l.who)) + ' ' + eok(l.amt) + '</li>'; }).join('') + '</ul>'; }
         h += '</div>'; });
       h += '</div>'; }
 
@@ -642,8 +716,8 @@
     
     h += '<div class="sec" id="cRisk"><h4>챙겨 볼 것</h4>';
     if (P.risks.length) h += '<ul class="ls">' + P.risks.map(function (x) { return '<li>' + esc(x.lvl + ' ' + x.t) + (x.law ? ' <span class="hint">(' + esc(x.law) + ')</span>' : '') + '</li>'; }).join('') + '</ul>';
-    h += '<details><summary>가정(모르는 칸에 넣은 값) ' + R.defaults.length + '개</summary><ul class="ls">' + R.defaults.map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('') + '</ul></details>';
-    h += '<details><summary>엔진 밖 계산 · 아직 없는 것</summary><ul class="ls"><li>손에 남는 돈(더하기·빼기)</li>' + (R.corpHoldEst ? '<li>법인 주식을 받은 뒤 5년 안 개발사업·인허가·상장 같은 사유로 오른 몫 증여(상증법 §42의3)</li><li>법인이 원래 가진 재산(입력 없음 · 이 계산에서 들어간 재산만 상속재산에 넣음)</li>' : '<li>법인에게 준 뒤 늘어난 법인 주식 가치의 상속재산 반영</li>') + '<li>상장주식·현금 매매(증여로 바꿔 계산)</li><li>상속세 연부연납 가산금</li><li>가업상속공제 사후관리 추징, 동거주택 요건(10년 동거·1세대 1주택) 확인 = 답 기준</li><li>이미 한 사전증여 중 부과제척기간이 지나 증여세가 부과되지 않은 것(§28① 단서 — 증여세액공제 안 됨) = 답 기준(신고한 것으로 봄)</li><li>2차 상속세 = 참고(총부담 밖) · 배우자 본인 재산 = 엔진 값 빼기</li><li>상속세를 낼 돈(현금) 마련 여부</li></ul></details></div>';
+    h += '<details><summary>가정(모르는 칸에 넣은 값) ' + asmAll().length + '개</summary><ul class="ls">' + asmAll().map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('') + '</ul></details>';
+    h += '<details><summary>엔진 밖 계산 · 아직 없는 것</summary><ul class="ls"><li>손에 남는 돈(더하기·빼기)</li>' + (R.corpHoldEst ? '<li>법인 주식을 받은 뒤 5년 안 개발사업·인허가·상장 같은 사유로 오른 몫 증여(상증법 §42의3)</li><li>법인이 원래 가진 재산(입력 없음 · 이 계산에서 들어간 재산만 상속재산에 넣음)</li>' : '<li>법인에게 준 뒤 늘어난 법인 주식 가치의 상속재산 반영</li>') + '<li>상장주식·현금 매매(증여로 바꿔 계산)</li><li>상속세 연부연납 가산금</li><li>가업상속공제 사후관리 추징, 동거주택 요건(10년 동거·1세대 1주택) 확인 = 답 기준</li><li>이미 한 사전증여 중 부과제척기간이 지나 증여세가 부과되지 않은 것(§28① 단서 — 증여세액공제 안 됨) = 답 기준(신고한 것으로 봄)</li><li>2차 상속세 = 참고(총부담 밖) · 배우자 본인 재산 = 엔진 값 빼기</li><li>상속세 낼 현금 = 부족 경고만(연부연납 가산금, 재산을 팔아 낼 때 양도세는 세금 합 밖)</li><li>유류분 = 추정 경고만(민법 · 세금 합과 순위 밖)</li></ul></details></div>';
     h += '</div></details>';
     h += '</div></details>';   
     h += '</div>';   
@@ -674,7 +748,8 @@
     if (two) h += inhSteps(base, 'inhB', '상속세 계산 과정 — 현행 유지(안 넘김)');
     h += secondBox(P, two);
     return h + '</div>'; }
-  function inhSteps(p, key, title) { var l = (p.lines || []).filter(function (x) { return /^상속세/.test(x.tax) && Array.isArray(x.lens) && x.lens.length; })[0];
+  function inhSteps(p, key, title) { if (p && (p.noHeir || (p.heirs && p.heirs.list && !p.heirs.list.length))) return '<div class="ex" data-noheir="1"><b>' + esc(title) + ' —</b> 상속인 없음 · 받을 사람(배우자, 자녀, 부모, 형제자매)을 넣어 주세요</div>';
+    var l = (p.lines || []).filter(function (x) { return /^상속세/.test(x.tax) && Array.isArray(x.lens) && x.lens.length; })[0];
     var body; if (!l) body = '<div class="hint">상속재산 없음 → 상속세 없음</div>';
     else { body = '<div class="hint" style="margin-bottom:6px">' + esc(String(l.note || '').replace(/^상속세 전체 [^·]+ 중 받은 몫 [\d.]+% · /, '')) + '</div><table class="st2"><tbody>' + l.lens.map(function (x) { var v = x.rate ? Math.round(x.v * 1000) / 10 + '%' + (x.deduct ? ' (누진공제 ' + eok(x.deduct) + ')' : '') : eok(x.v);
         return '<tr' + (x.big ? ' class="sum"' : '') + '><td>' + esc(String(x.k || '').trim()) + (x.sub ? '<div class="hint">' + esc(x.sub) + '</div>' : '') + '</td><td class="r nw">' + esc(v) + '</td></tr>'; }).join('') + '</tbody></table><div class="hint" style="margin-top:4px">' + esc(l.law || '') + ' · 상속인마다 받은 비율로 나눠 냄(아래 「누가, 언제」 표)</div>'; }
@@ -706,7 +781,7 @@
         '<div class="gx-leg"><span><i style="background:#BCD0EC"></i>' + esc(labA || '전') + '</span><span><i style="background:#1F3A68"></i>' + esc(labB || '후') + '(금액)</span></div></div>'; }
     return '<div class="gx-ba">' + rows.map(function (r) { var mx = Math.max(1, r.a, r.b), d = r.b - r.a;
       var bar = function (v, seg) { if (!seg) return '<i style="width:' + Math.max(v > 0 ? 1.5 : 0, v / mx * 100).toFixed(2) + '%"></i>'; return seg.map(function (s, i) { return '<i style="width:' + (s.v > 0 ? Math.max(0.8, s.v / mx * 100) : 0).toFixed(2) + '%;background:' + GXC[i % GXC.length] + '" title="' + esc(s.lab + ' ' + eok(s.v)) + '"></i>'; }).join(''); };
-      return '<div class="gx-ba-g"><div class="gx-ba-h"><b>' + esc(r.lab) + '</b><span><span' + (r.k ? ' data-won="' + r.b + '" data-k="' + r.k + '~bar"' : '') + '>' + eok(r.b) + '</span>' + (d ? ' <em class="' + (d > 0 ? 'up' : 'dn') + '">(' + dTxt(r.a, r.b) + ')</em>' : ' <em>(변화 없음)</em>') + '</span></div>' +
+      return '<div class="gx-ba-g"><div class="gx-ba-h"><b>' + esc(r.lab) + '</b><span><span' + (r.k ? ' data-won="' + r.b + '" data-k="' + r.k + '~bar"' : '') + '>' + eok(r.b) + '</span>' + (d ? ' <em class="' + ((d > 0) !== !!r.inv ? 'up' : 'dn') + '">(' + dTxt(r.a, r.b) + ')</em>' : ' <em>(변화 없음)</em>') + '</span></div>' +
         '<div class="gx-ba-r"><span class="l">' + esc(labA || '전') + '</span><span class="t">' + bar(r.a, r.segA) + '</span><b>' + eok(r.a) + '</b></div>' +
         '<div class="gx-ba-r af"><span class="l">' + esc(labB || '후') + '</span><span class="t">' + bar(r.b, r.segB) + '</span><b>' + eok(r.b) + '</b></div></div>'; }).join('') +
       (rows.some(function (r) { return r.segA || r.segB; }) ? '<div class="gx-leg">' + (rows.filter(function (r) { return r.segA || r.segB; })[0].segB || rows.filter(function (r) { return r.segA || r.segB; })[0].segA).map(function (s, i) { return '<span><i style="background:' + GXC[i % GXC.length] + '"></i>' + esc(s.lab) + '</span>'; }).join('') + '</div>' : '') + '</div>'; }
@@ -730,7 +805,7 @@
   function gxStepT(lines, kp) { return '<table class="st2"><tbody>' + (lines || []).map(function (x, i) { var v = x.rate ? Math.round(x.v * 1000) / 10 + '%' + (x.deduct ? ' (누진공제 ' + eok(x.deduct) + ')' : '') : eok(x.v);
       return '<tr' + (x.big ? ' class="sum"' : '') + '><td>' + esc(String(x.k || '').trim()) + (x.sub ? '<div class="hint">' + esc(x.sub) + '</div>' : '') + '</td><td class="r nw"' + (x.rate ? '' : ' data-won="' + (+x.v || 0) + '" data-k="' + kp + i + '"') + '>' + esc(v) + '</td></tr>'; }).join('') + '</tbody></table>'; }
   
-  function nowGraph() { var L = [{ lab: '오늘', v: NOWINH ? NOWINH.v : 0, e: NOWINH ? NOWINH.e : 0, dN: NOWINH ? NOWINH.dN : S.date, k: 'now.g.0' }].concat(G3N.map(function (n) { var o = g3Get(n); return { lab: n + '년+1일', v: o && !o.err ? o.inhB : null, e: o && !o.err ? o.estB : null, err: o && o.err, dN: o && o.dN, k: 'now.g.' + n }; }));
+  function nowGraph() { var L = [{ lab: '오늘', v: NOWINH ? NOWINH.v : 0, e: NOWINH ? NOWINH.e : 0, dN: NOWINH ? NOWINH.dN : S.date, k: 'now.g.0' }].concat(G3N.map(function (n) { var o = g3Get(n); return { lab: n + '년 뒤', v: o && !o.err ? o.inhB : null, e: o && !o.err ? o.estB : null, err: o && o.err, dN: o && o.dN, k: 'now.g.' + n }; }));
     var N = L.length, mx = Math.max.apply(null, L.map(function (x) { return Math.max(x.v || 0, x.e || 0); }).concat([1])), z = L[L.length - 1];
     var X = function (i) { return (i + 0.5) / N * 100; }, Y = function (v) { return 84 - v / mx * 66; };
     var line = function (key, cls) { var segs = [], cur = []; L.forEach(function (x, i) { if (x[key] != null) cur.push(X(i).toFixed(2) + ',' + Y(x[key]).toFixed(2)); else { if (cur.length > 1) segs.push(cur); cur = []; } }); if (cur.length > 1) segs.push(cur);
@@ -741,7 +816,7 @@
       if (x.v == null) return '<div class="gx-vb-c"><b class="hint">' + (x.err ? '계산 멈춤' : '계산 중…') + '</b><small>' + esc(x.lab) + '</small></div>';
       return '<div class="gx-vb-c"><small>' + esc(x.lab) + '</small>' + (x.e > 0 ? '<em class="up">세금 ' + Math.round(x.v / x.e * 1000) / 10 + '%</em>' : '') + '</div>'; }).join('') + '</div></div><div class="gx-leg"><span><i style="background:#BCD0EC"></i>상속재산</span><span><i style="background:#1F3A68"></i><b>상속세</b></span></div>';
     if (z.v != null && NOWINH) h += '<div class="gx-one">넘기지 않으면 30년 뒤 상속세 <b>' + eok(z.v) + '</b> <em class="' + dCls(NOWINH.v, z.v) + '">(' + dTxt(NOWINH.v, z.v) + ')</em></div>';
-    return h + gxMore('nowGa', '가정 자세히', '<div class="hint">가정 : 부동산 연 ' + (+S.gProp) + '%, 그 밖 재산 연 ' + (+S.gOther) + '% 오름 · 지금 재산 그대로(넘기지 않음) · 상속개시일 = 기준일 + N년 + 1일 · 값 = 계산 엔진 현행 유지 상속재산가액, 상속세(납부세액) · 세금 % = 상속세 ÷ 상속재산가액(화면에서 나눈 값)</div>'); }
+    return h + gxMore('nowGa', '가정 자세히', '<div class="hint">가정 : ' + rTxt() + ' · 지금 재산 그대로(넘기지 않음) · 상속개시일 = 기준일 + N년 + 1일 · 값 = 계산 엔진 현행 유지 상속재산가액, 상속세(납부세액) · 세금 % = 상속세 ÷ 상속재산가액(화면에서 나눈 값)</div>'); }
   
   
   function incSum(P) { var o = {}, Y = (P && P.years) || []; Y.forEach(function (y, i) { var B = y.byW || {};
@@ -776,18 +851,23 @@
     ws.forEach(function (w, j) { var a = F[w].by; s += '<polyline fill="none" stroke="' + C[j] + '" stroke-width="' + (w === dec ? 2.4 : 1.8) + '" points="' + a.map(function (v, i) { return X(i).toFixed(1) + ',' + Yv(v).toFixed(1); }).join(' ') + '"/>'; });
     s += '<text x="' + L + '" y="' + (Ht - 6) + '" font-size="12" fill="#6B7890">지금</text><text x="' + (Wd - Rr) + '" y="' + (Ht - 6) + '" font-size="12" fill="#6B7890" text-anchor="end">' + n + '년 뒤</text><text x="' + (Wd - Rr) + '" y="' + (Tp + 2) + '" font-size="12" fill="#6B7890" text-anchor="end">' + esc(eok(mx)) + '</text></svg>';
     var lg = '<div class="gx-leg">' + ws.map(function (w, j) { var a = F[w].by; return '<span><i style="background:' + C[j] + '"></i>' + esc(nm(w)) + ' ' + eok(a[0]) + ' → <b data-won="' + a[n] + '" data-k="' + key + '.fund.' + esc(w) + '">' + eok(a[n]) + '</b></span>'; }).join('') + '</div>';
-    return '<h4 style="margin-top:12px">해마다 자금출처</h4>' + s + lg + '<div class="hint">가진 돈 + 해마다 쌓인 ' + (S.salNet === false ? '급여(세전)' : '세후 급여') + '·임대료·이자 − 그 세금 − 생활비(세후 소득의 ' + liveP() + '% · 가정)</div>'; }
+    return '<h4 style="margin-top:12px">해마다 자금출처</h4>' + s + lg + '<div class="hint">가진 돈 + 해마다 쌓인 ' + (S.salNet === false ? '급여(세전)' : '세후 급여') + '·임대료·이자 − 그 세금 − 보유세 − 생활비(세후 급여의 ' + liveP() + '% · 가정)</div>'; }
   function nowCard() {
     var Z = NOW, h = '<div class="card gx now" id="cNow"><div class="gx-h"><span class="gx-dot"></span><b>① 지금 모습</b><span class="tag">기준일 ' + esc(S.date) + '</span></div>';
-    if (!Z || Z.err) return h + '<div class="ex"><b>엔진에 없음</b> — ' + esc(Z ? Z.err : '계산 없음') + '</div></div>';
+    if (!Z || Z.err) return h + '<div class="ex"><b>계산 없음</b> — ' + esc(Z ? Z.err : '계산 없음') + '</div></div>';
     var M = Z.M, dn = pn(decP()), pv = {}, decSum = 0, inh = Z.inh, inhAmt = inh ? (inh.payable10 != null ? inh.payable10 : inh.payableTax) : 0;
     (Z.parts || []).forEach(function (z) { pv[z.id] = (pv[z.id] || 0) + z.v; decSum += z.v; });
     var acqI = Z.lines.filter(function (l) { return l.id === 'acqI' && !l.ref; }).reduce(function (s, l) { return s + l.amt; }, 0);
     var y0 = R && R.plans[0] && R.plans[0].years ? R.plans[0].years[0] : null, HO = y0 ? y0.byW.hold : {}, holdT = y0 ? y0.hold : 0, HL = (Z.heirs && Z.heirs.list) || [];
     NOWINH = { v: inhAmt, e: Z.estate || 0, dN: Z.dN };
     
-    h += '<div class="gx-big" data-won="' + Z.total + '" data-k="now.total">' + eok(Z.total) + '</div><div class="gx-sub">오늘 상속하면 낼 세금 합 · ' + esc(dn) + '(피상속인)</div>';
+    var NOH = !!Z.noHeir || !HL.length;
+    if (NOH) h += '<div class="gx-big" data-k="now.total" id="nowNoHeir">—</div><div class="ex"><b>상속인 없음</b> — 받을 사람(배우자, 자녀, 부모, 형제자매)을 넣어 주세요</div>';
+    else h += '<div class="gx-big" data-won="' + Z.total + '" data-k="now.total">' + eok(Z.total) + '</div><div class="gx-sub">오늘 상속하면 낼 세금 합 · ' + esc(dn) + '(피상속인)</div>';
     h += '<div class="gx-tot">' + gxS100([{ lab: '상속세', v: inhAmt, k: 'now.inh', c: P3COL['상속세'] }, { lab: '상속 취득세', v: acqI, k: 'now.acqI~bar', c: P3COL['상속 취득세'] }], '오늘 상속 때 세목 구성') + (inhAmt ? '' : '<div class="gx-one">상속세 <b data-won="0" data-k="now.inh">0원</b>' + (acqI ? '' : ' · 상속 취득세 0원') + '</div>') + '</div>';
+    var X0 = NOH ? { pay: null, yu: [], sec: null } : xOf(Z, 0); if (X0.sec) h += '<div class="gx-sec2" id="nowSec">' + secTxt(X0, 'now') + ' · 1차 + 2차 합 <b data-won="' + X0.sec.sum12 + '" data-k="now.sum12">' + eok(X0.sec.sum12) + '</b><div class="hint">1차 = 오늘 상속세 ' + eok(X0.sec.tax1) + ' · 2차 상속개시 ' + esc(X0.sec.d2) + ' · 자세히 = ③ 「2차 상속」</div></div>';
+    h += xWarn(X0, 'now');
+    if (false && !HL.length && inhAmt > 0) h += '<div class="ex"><b>상속인 없음</b> — 세금 낼 사람이 없어 위 세금 합에 상속세 ' + eok(inhAmt) + '이 안 들어감 · 가족관계에 상속인(배우자, 자녀, 부모, 형제자매)을 넣어 주세요</div>';   
     
     var t1 = '<div class="tw"><table class="tt2"><thead><tr><th>재산</th><th class="r">평가액</th><th class="r">' + esc(dn) + ' 몫</th></tr></thead><tbody>';
     M.assets.forEach(function (a) { var db = (+a.debt || 0) + (+a.deposit || 0), ow = (a.owners || []).map(function (o) { return nm(o.who) + ' ' + Math.round(o.pct * 10) / 10 + '%'; }).join(', ');
@@ -806,12 +886,12 @@
     t3 += '<div class="hint">올해 법령, 지금 공시가격 기준 · 재산세 = 도시지역분·지방교육세(건물 소방분) 포함, 종부세 = 농특세 포함 · 사람마다 따로(종부세 = 인별 합산)</div>';
     h += '<div class="gx-steps gx-sum3">';
     h += '<div class="gx-st"><small>상속재산 · ' + esc(dn) + ' 몫</small><b data-won="' + decSum + '" data-k="now.dec">' + eok(decSum) + '</b><div class="hint">가족 전체 ' + eok(Z.keepN) + (Z.debts ? ' · 빚 ' + eok(Z.debts) : '') + '</div>' + gxS100(AP, '재산별 구성비') + gxMore('now1', '재산 평가 표 자세히', t1) + '</div>';
-    h += '<div class="gx-st"><small>상속인 · 법정상속분</small><b>' + (HL.length ? HL.length + '명' : '없음') + '</b><div class="hint">상속개시일 ' + esc(Z.dN) + '(오늘)</div>' + heirTxt + gxS100(HL.map(function (x) { return { lab: nm(x.id), v: x.share, txt: Math.round(x.share * 1000) / 10 + '%' }; }), '법정상속분') + gxMore('now2', '상속인 자세히', t2) + '</div>';
+    h += '<div class="gx-st"><small>상속인 · 법정상속분</small><b>' + (HL.length ? HL.length + '명' : '없음') + '</b><div class="hint">상속개시일 ' + esc(Z.dN) + (Z.dN === todayYmd() ? '(오늘)' : '(기준일)') + '</div>' + heirTxt + gxS100(HL.map(function (x) { return { lab: nm(x.id), v: x.share, txt: Math.round(x.share * 1000) / 10 + '%' }; }), '법정상속분') + gxMore('now2', '상속인 자세히', t2) + '</div>';
     h += '<div class="gx-st"><small>해마다 보유세 · 가족 합</small><b data-won="' + holdT + '" data-k="now.hold">' + eok(holdT) + '</b><div class="hint">재산세 + 종부세</div>' + (y0 ? gxS100([{ lab: '재산세', v: y0.prop || 0, k: 'now.propT~bar' }, { lab: '종부세', v: y0.jbs || 0, k: 'now.jbsT~bar' }], '보유세 구성') : '') + gxMore('now3', '사람별 보유세 표 자세히', t3) + '</div>';
     h += '</div>';
     
     h += '<div class="gx-cap">왜 ' + eok(inhAmt) + '인가 — 상속세 계산</div>';
-    if (!inh) h += '<div class="hint">상속재산 없음 → 상속세 없음</div>';
+    if (!inh) h += '<div class="hint must">상속재산 없음 → 상속세 없음</div>';
     else h += gxWF(inh.lines, 'now.st.') + gxMore('nowSt', '계산 단계 표 자세히', gxStepT(inh.lines, 'now.st.') + '<div class="tw" style="margin-top:8px"><table class="tt2"><tbody><tr><td>상속세(납부세액)</td><td class="r" data-won="' + inhAmt + '" data-k="now.inh2">' + eok(inhAmt) + '</td></tr>' + (acqI ? '<tr class="sub"><td>상속 취득세(부동산 받은 사람)</td><td class="r" data-won="' + acqI + '" data-k="now.acqI">' + eok(acqI) + '</td></tr>' : '') +
       '<tr class="sum"><td>오늘 상속 때 세금 합</td><td class="r" data-won="' + Z.total + '" data-k="now.total~t">' + eok(Z.total) + '</td></tr></tbody></table></div>');   
     
@@ -830,7 +910,9 @@
   function g2Assets(e) { return S.assets.filter(function (a) { return g2Has(e.who, a) && g2Ok(e.verb, a); }); }
   function g2Ppl() { return S.people.filter(function (q) { return q.rel !== 'corp' && q.alive !== false; }); }
   function g2Fix(e) { if (e.who === 'fam' && !(e.verb === 'buy' && recvShares().length)) e.who = S.decedent; if (e.who !== 'fam' && (!personOf(e.who) || (e.verb !== 'buy' && personOf(e.who).rel === 'corp'))) e.who = S.decedent; var L = g2Assets(e); if (e.verb !== 'buy' && !L.some(function (a) { return a.id === e.asset; })) e.asset = L[0] ? L[0].id : '';
-    if (!personOf(e.to) || e.to === e.who) e.to = firstTo(e.who); if (e.pct === '' || e.pct == null || !(+e.pct > 0)) e.pct = 100; e.pct = Math.min(100, +e.pct); return e; }
+    if (!personOf(e.to) || e.to === e.who) e.to = firstTo(e.who); if (e.pct === '' || e.pct == null || !(+e.pct > 0)) e.pct = 100; e.pct = Math.min(100, +e.pct);
+    if (e.verb === 'buy' && +e.value > 0 && +e.debt > +e.value) e.debt = +e.value;   
+    return e; }
   function g2New(v) { var e = { id: uid('e'), verb: v, who: S.decedent, asset: '', pct: 100, to: '', kind: 'bldg', value: 10 * EOK, debt: '', adj: false, metro: '', std: '' }; return g2Fix(e); }
   
   function g2Region(k, e, a) { var tri = function (v) { return v === true ? 'y' : v === false ? 'n' : ''; }, h = '', house = a ? a.kind === 'house' : e.kind === 'house';
@@ -857,15 +939,22 @@
     if (e.who !== 'fam' && personOf(e.who) && !L.some(function (z) { return z[0] === e.who; })) L.push([e.who, pn(personOf(e.who))]); return L; }
   function g2Sents(e) { if (!(e.verb === 'buy' && e.who === 'fam')) return [g2Sent(e)];
     return recvShares().map(function (o, k) { var x = Object.assign({}, e, { who: o.who, id: e.id + '_' + k, value: Math.round((+e.value || 0) * o.pct / 100), debt: blankV(e.debt) ? '' : Math.round(+e.debt * o.pct / 100), std: +e.std > 0 ? Math.round(+e.std * o.pct / 100) : '', lend: '' });
-      var sn = g2Sent(x); if (sn.buy) sn.buy.name += '(' + nm(o.who) + ' ' + Math.round(o.pct * 10) / 10 + '%)'; return sn; }); }
+      var sn = g2Sent(x); if (sn.buy) sn.buy.grp = 'B_' + e.id; if (sn.buy) sn.buy.name += '(' + nm(o.who) + ' ' + Math.round(o.pct * 10) / 10 + '%)'; return sn; }); }
   function g2No(e) { var Z = G2R, u = Z && Z.ui, k = u && u[e.i] != null ? u[e.i] : e.i, n = u ? u.filter(function (x) { return x === k; }).length : 1, sn = n > 1 && Z.M && Z.M.plans[0] && Z.M.plans[0].sents[e.i]; return '사건 ' + (k + 1) + (sn ? ' ' + nm(sn.from) : ''); }
   function g2Std(e) { var b = { kind: e.kind, value: +e.value || 0, std: e.std }; return +e.std > 0 ? +e.std : stdDef(b); }
+  
+  function g2BuyUse(e) { var B = G2R && G2R.M && G2R.M._B, L = []; if (!B || e.kind !== 'house' || !HRon()) return '';
+    Object.keys(B).forEach(function (id) { var b = B[id]; if (id.indexOf('B_' + e.id) !== 0) return; L.push((e.who === 'fam' ? esc(b.name.replace(/^.*\(/, '').replace(/\)$/, '')) + ' : ' : '') + (b.live ? '거주(임대 없음)' : '임대 · 보증금 ' + eok(b.deposit || 0) + ', 연 임대료 ' + eok(b.rentY || 0)) + (b.liveAuto ? ' · 자동' : '')); });
+    return L.length ? '<div class="hint" style="flex-basis:100%">산 집 쓰임 = ' + L.join(' / ') + '</div>' : ''; }
+  function ltvPct() { var R = window.ISV && window.ISV.R; return R && R.storyLtv > 0 ? Math.round(R.storyLtv * 100) : 0; }
+  function noBuyOf(evs) { var L = (evs || []).map(function (z) { return z.noBuy; }).filter(Boolean); return L.length ? { n: L.length, short: L.reduce(function (t, z) { return t + z.short; }, 0), list: L } : null; }
   function g2Sent(e) { var o = g2Sent0(e); if (e.verb === 'buy' && o.buy && e.metro !== '' && e.metro != null) o.buy.metro = !!e.metro; return o; }
   function g2Sent0(e) { var it = [{ asset: e.asset, pct: +e.pct || 100 }];
     if (e.verb === 'buy') { var bo = { verb: 'buy', from: e.who, items: [], to: [], when: 0, buy: { id: 'B_' + e.id, kind: e.kind, name: '새 ' + (G2K.filter(function (k) { return k[0] === e.kind; })[0] || G2K[2])[1], value: +e.value || 0, debt: +e.debt || 0, adj: e.kind === 'house' && !!e.adj, std: g2Std(e) } };
       
       if ((personOf(e.who) || {}).rel === 'corp' && e.lend !== '') bo.buy.lend = { from: S.decedent, amt: e.lend === 'set' && +e.lendAmt >= 0 && e.lendAmt !== '' ? +e.lendAmt : null };
       else if (fundOn()) bo.buy.loanAuto = true;
+      if (e.kind === 'house' && (e.live === 'y' || e.live === 'n')) bo.buy.live = e.live === 'y';   
       return bo; }
     
     if (e.verb === 'sell') return { verb: 'sell', from: e.who, items: it, to: [], when: 0 };
@@ -891,35 +980,38 @@
     var h = '<div class="card gx g2" id="cG2"><div class="gx-h"><span class="gx-dot"></span><b>② 사고팔기</b><span class="tag">지금(기준일 ' + esc(S.date) + ') 하면</span></div>';
     var evs = S.g2.evs || [], notes = [];
     evs.forEach(function (e, k) { g2Fix(e); var L = g2Assets(e), P = g2Ppl();
-      h += '<div class="ev2"><div class="eh2"><b>사건 ' + (k + 1) + '</b><button type="button" class="tk q" data-act="g2Rm" data-ev="' + k + '">빼기</button></div>';
+      h += '<div class="ev2"><div class="eh2"><b>사건 ' + (k + 1) + '</b>' + (e.ex ? '<span class="tag g" data-ex="1">예시 값</span>' : '') + '<button type="button" class="tk q" data-act="g2Rm" data-ev="' + k + '">빼기</button></div>';
       h += '<div class="chips n3 sm">' + G2V.filter(function (v) { return G2V2.indexOf(v[0]) >= 0 || e.verb === v[0]; }).map(function (v) { return ch('g2Verb', v[0], e.verb === v[0], esc(v[1]), ' data-k="' + k + '"'); }).join('') + '</div>';
       var PB = e.verb === 'buy' ? P.concat(S.people.filter(function (q) { return q.rel === 'corp'; })) : P, isCoB = e.verb === 'buy' && (personOf(e.who) || {}).rel === 'corp';
       h += '<div class="row"><label>' + (e.verb === 'buy' ? '사는 사람' : e.verb === 'sell' ? '파는 사람' : '주는 사람') + ' <select data-g2="' + k + '.who" aria-label="누가">' + opt(e.verb === 'buy' ? g2BuyOpts(e) : PB.map(function (q) { return [q.id, pn(q)]; }), e.who) + '</select></label>';
       if (isCoB) h += '<label>부모 무이자 대여 <select data-g2="' + k + '.lend" aria-label="부모 무이자 대여">' + opt([['auto', '대여(한도 자동)'], ['set', '대여(금액 직접)'], ['', '대여 안 함']], e.lend == null ? 'auto' : e.lend) + '</select></label>' + (e.lend === 'set' ? '<label>대여금 <input type="text" inputmode="decimal" class="w4" data-g2="' + k + '.lendAmt" data-t="eok" value="' + esc(eokIn(e.lendAmt)) + '" aria-label="대여금">억</label>' : '');
       if (e.verb === 'buy') h += '<label>무엇을 <select data-g2="' + k + '.kind" aria-label="무엇을">' + opt(G2K, e.kind) + '</select></label><label>값 <input type="text" inputmode="decimal" class="w5" data-g2="' + k + '.value" data-t="eok" value="' + esc(eokIn(e.value)) + '" aria-label="값">억</label><label>대출 <input type="text" inputmode="decimal" class="w4" data-g2="' + k + '.debt" data-t="eok" value="' + esc(eokIn(e.debt)) + '" placeholder="0" aria-label="대출">억</label>' + g2CashIn(k, e) +
-        '<label>공시가격 <input type="text" inputmode="decimal" class="w4" data-g2="' + k + '.std" data-t="eok" value="' + esc(eokIn(e.std)) + '" placeholder="' + esc(eokIn(g2Std(Object.assign({}, e, { std: '' })))) + '" aria-label="공시가격">억</label>' + g2Region(k, e, null);
+        '<label>공시가격 <input type="text" inputmode="decimal" class="w4" data-g2="' + k + '.std" data-t="eok" value="' + esc(eokIn(e.std)) + '" placeholder="' + esc(eokIn(g2Std(Object.assign({}, e, { std: '' })))) + '" aria-label="공시가격">억</label>' + (e.kind === 'house' && HRon() ? '<label>쓰임 <select data-g2="' + k + '.live" aria-label="산 집 쓰임">' + opt([['', '자동'], ['y', '거주'], ['n', '임대']], e.live || '') + '</select></label>' : '') + g2Region(k, e, null) + g2BuyUse(e);
       else { h += '<label>무엇을 ' + (L.length ? '<select data-g2="' + k + '.asset" aria-label="무엇을">' + opt(L.map(function (a) { return [a.id, aLab(a) + ' ' + eok(a.value)]; }), e.asset) + '</select>' : '<span class="tag w">' + (e.verb === 'biz' ? '증여특례 체크한 회사 주식 없음' : e.verb === 'burden' ? '대출·보증금 있는 부동산 없음' : e.verb === 'incorp' ? '부동산 없음' : '가진 재산 없음') + '</span>') + '</label>';
         var ga = astOf(e.asset); if (ga && isRE(ga.kind)) h += g2Region(k, e, ga);
-        h += '<label>지분 <input type="number" inputmode="decimal" class="w4" min="1" max="100" data-g2="' + k + '.pct" data-t="num" value="' + esc(e.pct) + '" aria-label="지분">%</label>';
+        var gop = ga ? ((ga.owners || []).filter(function (o) { return o.who === e.who; })[0] || {}).pct : null, gwh = gop != null && +gop < 100 && +e.pct > 0 ? Math.round(+gop * +e.pct) / 100 : null;   
+        h += '<label>가진 몫의 <input type="number" inputmode="decimal" class="w4" min="1" max="100" data-g2="' + k + '.pct" data-t="num" value="' + esc(e.pct) + '" aria-label="가진 몫의 퍼센트">%' + (gwh != null ? '<span class="hint">(전체의 ' + gwh + '%)</span>' : '') + '</label>';
         if (e.verb !== 'sell' && e.verb !== 'incorp') h += '<label>받는 사람 <select data-g2="' + k + '.to" aria-label="받는 사람">' + opt(P.filter(function (q) { return q.id !== e.who; }).map(function (q) { return [q.id, pn(q)]; }), e.to) + '</select></label>'; }
       h += '</div></div>';
       notes.push('사건 ' + (k + 1) + ' : ' + (e.verb === 'buy' ? '산 값 = 값 전부(대출 뺀 나머지는 현금) · 공시가격 = 시가 × 비율 가정' : e.verb === 'sell' ? '양도가액 = 지금 시가 · 판 돈(대출 뺀 나머지) = 판 사람 현금' : e.verb === 'incorp' ? '부동산을 새 법인에 현물출자(법인 취득세, 양도세 이월과세 · 조특법 §32) · 주식은 낸 사람이 가짐' : e.verb === 'burden' ? '받는 사람이 넘긴 지분만큼 대출·보증금을 떠안음(채무분 = 양도)' : e.verb === 'biz' ? '가업승계 증여특례(조특법 §30의6) · 요건이 안 되면 엔진이 일반 증여로 계산' : '대출·보증금은 주던 사람에게 남음')); });
     h += '<div class="chips n3 sm">' + G2V.filter(function (v) { return G2V2.indexOf(v[0]) >= 0; }).map(function (v) { return '<button class="chip add" type="button" data-act="g2Add" data-v="' + v[0] + '">+ ' + esc(v[1]) + '</button>'; }).join('') + '</div>';
     h += gxMore('g2n', '사건 설명 자세히', '<ul class="ls"><li>사건을 고르면 그 순간 세금, 보유세 전/후, 오늘 상속세 전/후가 나와요 · 여러 개를 쌓으면 위에서부터 차례로</li>' + notes.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '<li>증여·부담부증여·특례 증여 = ③ 절감 플랜</li></ul>');
     var Z = G2R, B = NOW;
-    if (!evs.length) return h + '<div class="hint" style="margin-top:10px;text-align:center">위에서 사건을 하나 골라 주세요</div></div>';
-    if (!Z || Z.err) return h + '<div class="ex"><b>엔진에 없음</b> — ' + esc(Z ? Z.err : '계산 없음') + '</div></div>';
-    if (Z.none) return h + '<div class="hint" style="margin-top:10px">사건에 재산·값을 넣어 주세요</div></div>';
+    if (!evs.length) return h + '<div class="hint must" style="margin-top:10px;text-align:center">위에서 사건을 하나 골라 주세요</div></div>';
+    if (!Z || Z.err) return h + '<div class="ex"><b>계산 없음</b> — ' + esc(Z ? Z.err : '계산 없음') + '</div></div>';
+    if (Z.none) return h + '<div class="hint must" style="margin-top:10px">사건에 재산·값을 넣어 주세요</div></div>';
     var EV = Z.events || [], now = EV.reduce(function (s2, e) { return s2 + (e.now || 0); }, 0), b0 = EV[0] && EV[0].before, a0 = EV.length && EV[EV.length - 1].after;
     h += '<div class="gx-res">';
+    var NB = noBuyOf(EV); if (NB) h += '<div class="ex" id="g2NoBuy"><b>못 삼</b> — ' + NB.list.map(function (z) { return z.withWho ? esc(nm(z.who) + ' ' + z.name) + ' : 같이 사는 ' + esc(nm(z.withWho)) + '가 대출 한도를 넘어 이 매입 전체를 못 삼' : esc(nm(z.who) + ' ' + z.name) + ' : 대출 한도 ' + ltvPct() + '%를 넘어 못 삼 · 자기 돈 <b data-won="' + z.short + '">' + eok(z.short) + '</b> 부족(매입가 ' + eok(z.value) + ' × ' + ltvPct() + '% = ' + eok(z.lim) + ' < 은행 대출 ' + eok(z.loan) + (z.dep ? ' + 임대보증금 ' + eok(z.dep) : '') + ')'; }).join('<br>') + '<div class="hint">이 매입은 계산에서 뺌(유지와 같음) · 현금을 늘리거나 값을 낮추면 다시 계산</div></div>';
     
     var HB = [], t1 = '<div class="tw"><table class="tt2"><thead><tr><th>사건</th><th>누가</th><th>무슨 세금</th><th class="r">얼마</th></tr></thead><tbody>', any = 0;
+    var HBK = {};
     EV.forEach(function (e, j) { (e.lines || []).forEach(function (l) { any++; var kk = 'g2.line.' + j + '.' + l.id;
-      HB.push({ lab: l.tax, sub: (EV.length > 1 ? '' + g2No(e) + ' · ' : '') + nm(l.who) + (l.ref ? ' · 참고, 합계 밖' : ''), v: l.amt, k: kk + '~bar', ref: !!l.ref });
+      var mk = l.id === 'cgt' && !l.ref ? j + '|' + l.who + '|' + String(l.note || '').split(' ')[0] : ''; if (mk && HBK[mk]) { HBK[mk].v += l.amt; HBK[mk].n = (HBK[mk].n || 1) + 1; HBK[mk].lab = l.tax + '(' + HBK[mk].n + '줄 합)'; } else { HB.push(HBK[mk || ('_' + any)] = { lab: l.tax, sub: (EV.length > 1 ? (g2No(e).indexOf(nm(l.who)) >= 0 ? g2No(e) : g2No(e) + ' · ' + nm(l.who)) : nm(l.who)) + (l.ref ? ' · 참고, 합계 밖' : ''), v: l.amt, k: kk + '~bar', ref: !!l.ref }); }
       t1 += '<tr' + (l.ref ? ' class="sub"' : '') + '><td class="nw">' + g2No(e) + '</td><td>' + esc(nm(l.who)) + '</td><td>' + esc(l.tax) + (l.ref ? ' <span class="tag g">참고, 합계 밖</span>' : '') + '<div class="hint">' + esc(l.law || '') + '</div>' + acqWhy(l) + '</td><td class="r" data-won="' + l.amt + '" data-k="' + esc(kk) + '">' + eok(l.amt) + '</td></tr>'; }); });
     if (!any) t1 += '<tr><td colspan="4" class="hint">그 순간 낼 세금 없음</td></tr>';
     t1 += '<tr class="sum"><td colspan="3">그 순간 세금 합</td><td class="r">' + eok(now) + '</td></tr></tbody></table></div>';
-    h += '<div class="gx-big" data-won="' + now + '" data-k="g2.now">' + eok(now) + '</div><div class="gx-sub">이번에 낼 세금 합(그 순간 세금)' + (EV.length > 1 ? ' · 사건 ' + EV.length + '개' : '') + '</div>';
+    h += '<div class="gx-big" data-won="' + now + '" data-k="g2.now">' + eok(now) + '</div><div class="gx-sub">이번에 낼 세금 합(그 순간 세금)' + (evs.length > 1 ? ' · 사건 ' + evs.length + '개' : '') + '</div>';
     h += HB.length ? gxHB(HB, '그 순간 세금 세목별') : '<div class="hint">그 순간 낼 세금 없음</div>';
     h += gxMore('g2t', '그 순간 세금 표 자세히', t1);
     
@@ -943,7 +1035,7 @@
         t3 += '<tr class="sum"><td>합계(1년)</td><td class="r">' + eok(sb.prop || 0) + ' → ' + eok(sa.prop || 0) + '</td><td class="r">' + eok(sb.jbs || 0) + ' → ' + eok(sa.jbs || 0) + '</td><td class="r"><span data-won="' + (sa.hold || 0) + '" data-k="g2.holdT">' + eok(sb.hold || 0) + ' → ' + eok(sa.hold || 0) + '</span><div class="' + dCls(sb.hold || 0, sa.hold || 0) + '">' + dTxt(sb.hold || 0, sa.hold || 0) + '</div></td></tr></tbody></table></div>'; }
       t3 += '<div class="hint">올해 법령 · 사건 뒤 명의대로 사람마다 다시 셈(종부세 = 인별 합산, 1세대1주택 여부도 다시 봄)</div>';
       if (ws.length) BA.push({ lab: '해마다 보유세', a: sb.hold || 0, b: sa.hold || 0, k: 'g2.holdT', segA: [{ lab: '재산세', v: sb.prop || 0 }, { lab: '종부세', v: sb.jbs || 0 }], segB: [{ lab: '재산세', v: sa.prop || 0 }, { lab: '종부세', v: sa.jbs || 0 }] }); }
-    BA.push({ lab: '상속재산가액', a: eb, b: ea, k: 'g2.est' }, { lab: '오늘 상속 시 세금 합', a: tb, b: ta, k: 'g2.total' });
+    BA.push({ lab: '상속재산(채무 뺀 값)', a: Math.max(0, eb - (B ? B.debts || 0 : 0)), b: Math.max(0, ea - (Z.debts || 0)), inv: true }, { lab: '상속세', a: ib, b: ia, k: 'g2.inh' }, { lab: '오늘 상속 시 세금 합', a: tb, b: ta, k: 'g2.total' });
     var row = function (lab, a, b2, k, sub) { return '<tr' + (sub ? ' class="sub"' : '') + '><td>' + lab + '</td><td class="r">' + eok(a) + '</td><td class="r" data-won="' + b2 + '" data-k="g2.' + k + '">' + eok(b2) + '</td><td class="r ' + dCls(a, b2) + '">' + dTxt(a, b2) + '</td></tr>'; };
     t3 += '<div class="gx-cap">사건 직후 오늘 상속하면 — 전 → 후</div><div class="tw"><table class="tt2"><thead><tr><th></th><th class="r">전(1관문)</th><th class="r">후</th><th class="r">차이</th></tr></thead><tbody>';
     t3 += row(esc(pn(decP())) + ' 몫 재산', db, da, 'dec') + (Z.flowN || (B && B.flowN) ? row('그중 현금 흐름(판 돈 +, 낸 세금 −)', B ? B.flowN || 0 : 0, Z.flowN || 0, 'flow', true) : '') + row('상속재산가액(현금 흐름 반영)', eb, ea, 'est') + row('상속세', ib, ia, 'inh') + row('상속 취득세', qb, qa, 'acqI', true);
@@ -972,23 +1064,23 @@
       return segs.map(function (z) { return '<polyline class="' + (key === 'best' ? 'p' : 'a') + '" points="' + z.join(' ') + '" vector-effect="non-scaling-stroke"/>'; }).join(''); };
     var dots = G3N.map(function (n, i) { var o = g3Get(n); if (!o || o.err) return ''; var st = function (v) { return ' style="left:' + X(i).toFixed(2) + '%;top:' + Y(v).toFixed(2) + '%"'; };
       return '<i class="a"' + st(o.base) + '></i><span' + st(o.base) + '>' + eok(o.base) + '</span><i class="p"' + st(o.best) + '></i>'; }).join('');
-    var g = '<div class="gx-ln" role="img" aria-label="상속 시점별 안 넘김과 엔진 추천 꺾은선"><div class="gx-ln-p"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + line('base') + line('best') + '</svg>' + dots + '</div><div class="gx-vb">' + G3N.map(function (n) { var o = g3Get(n);
-      if (!o || o.err) return '<div class="gx-vb-c"><b class="hint">' + (o ? '멈춤' : '계산 중…') + '</b><small>' + n + '년+1일</small></div>';
-      return '<div class="gx-vb-c" title="' + esc(n + '년+1일 안 넘김 ' + eok(o.base) + ' · 엔진 추천 ' + eok(o.best)) + '"><b data-won="' + o.best + '" data-k="g3.best.' + n + '~bar">' + eok(o.best) + '</b><em class="' + dCls(o.base, o.best) + '">' + dTxt(o.base, o.best) + '</em><small>' + n + '년+1일</small></div>'; }).join('') + '</div></div><div class="gx-leg"><span><i style="background:#BCD0EC"></i>안 넘김</span><span><i style="background:#1F3A68"></i>엔진 추천(금액)</span></div>';
-    return g + gxMore('g3t', '시점별 표와 엔진이 고른 방법 자세히', g3Table0()); }
-  function g3Table0() { var h = '<div class="tw"><table class="tt2"><thead><tr><th>상속개시</th><th class="r">안 넘김</th><th class="r">엔진 추천(차이)</th></tr></thead><tbody>';
+    var g = '<div class="gx-ln" role="img" aria-label="상속 시점별 안 넘김과 추천 꺾은선"><div class="gx-ln-p"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + line('base') + line('best') + '</svg>' + dots + '</div><div class="gx-vb">' + G3N.map(function (n) { var o = g3Get(n);
+      if (!o || o.err) return '<div class="gx-vb-c"><b class="hint">' + (o ? '멈춤' : '계산 중…') + '</b><small>' + n + '년 뒤</small></div>';
+      return '<div class="gx-vb-c" title="' + esc(n + '년 뒤 안 넘김 ' + eok(o.base) + ' · 추천 ' + eok(o.best)) + '"><b data-won="' + o.best + '" data-k="g3.best.' + n + '~bar">' + eok(o.best) + '</b><em class="' + dCls(o.base, o.best) + '">' + dTxt(o.base, o.best) + '</em><small>' + n + '년 뒤</small></div>'; }).join('') + '</div></div><div class="gx-leg"><span><i style="background:#BCD0EC"></i>안 넘김</span><span><i style="background:#1F3A68"></i>추천(금액)</span></div>';
+    return g + gxMore('g3t', '시점별 표와 추천 방법 자세히', g3Table0()); }
+  function g3Table0() { var h = '<div class="tw"><table class="tt2"><thead><tr><th>상속개시</th><th class="r">안 넘김</th><th class="r">추천(차이)</th></tr></thead><tbody>';
     G3N.forEach(function (n) { var o = g3Get(n);
-      if (!o) { h += '<tr><td>' + n + '년+1일</td><td colspan="2" class="hint">계산 중…</td></tr>'; return; }
-      if (o.err) { h += '<tr><td>' + n + '년+1일</td><td colspan="2"><span class="tag w">계산 멈춤</span> ' + esc(o.err) + '</td></tr>'; return; }
-      h += '<tr><td class="nw"><b>' + n + '년+1일</b><div class="hint">' + esc(o.dN) + '</div></td><td class="r" data-won="' + o.base + '" data-k="g3.base.' + n + '">' + eok(o.base) + '</td><td class="r" data-won="' + o.best + '" data-k="g3.best.' + n + '">' + eok(o.best) + ' <span class="nw ' + dCls(o.base, o.best) + '">(' + dTxt(o.base, o.best) + ')</span><div class="hint">' + esc(o.isBase ? '현행 유지가 가장 적음' : o.bestName) + '</div></td></tr>';
+      if (!o) { h += '<tr><td>' + n + '년 뒤</td><td colspan="2" class="hint">계산 중…</td></tr>'; return; }
+      if (o.err) { h += '<tr><td>' + n + '년 뒤</td><td colspan="2"><span class="tag w">계산 멈춤</span> ' + esc(o.err) + '</td></tr>'; return; }
+      h += '<tr><td class="nw"><b>' + n + '년 뒤</b><div class="hint">' + esc(o.dN) + '</div></td><td class="r" data-won="' + o.base + '" data-k="g3.base.' + n + '">' + eok(o.base) + '</td><td class="r" data-won="' + o.best + '" data-k="g3.best.' + n + '">' + eok(o.best) + ' <span class="nw ' + dCls(o.base, o.best) + '">(' + dTxt(o.base, o.best) + ')</span><div class="hint">' + esc(o.isBase ? '현행 유지가 가장 적음' : o.bestName) + '</div></td></tr>';
       if (o.how.length && !o.isBase) h += '<tr class="sub"><td colspan="3"><ul class="ls">' + o.how.slice(0, 4).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + (o.how.length > 4 ? '<li>외 ' + (o.how.length - 4) + '건</li>' : '') + '</ul></td></tr>'; });
     return h + '</tbody></table></div>'; }
   function g3Card() { var d = decP(), dec = S.decedent, mine = S.assets.filter(function (a) { return aOk(a) && (a.owners || []).some(function (o) { return o.who === dec; }); }), off = (S.g3 && S.g3.off) || {};
     var h = '<div class="card g3" id="cG3"><h2>③ 상속세 절감 플랜<span class="tag">' + esc(pn(d)) + '(피상속인) 기준</span></h2>';
     if (S.goal === 'give') { h += '<div class="ezs">넘길 재산 <small>누르면 빠짐 · 빠진 재산은 그대로 두고 상속</small></div><div class="chips fl sm">' + mine.map(function (a) { return ch('g3A', a.id, !off[a.id], esc(aLab(a) + ' ' + eok(a.value))); }).join('') + '</div>';
-      h += '<div class="hint">받는 사람 = ' + esc(giveLab()) + '</div>' + gxMore('g3m', '방법과 때 자세히', '<div class="hint">방법(증여, 부담부증여, 매매, 저가양도, 현물출자 후 섞기' + (S.assets.some(function (a) { return g2Ok('biz', a); }) ? ', 특례 증여' : '') + ')과 때는 엔진이 다 돌려 세금 합이 가장 적은 것</div>'); }
+      h += '<div class="hint">받는 사람 = ' + esc(giveLab()) + '</div>' + gxMore('g3m', '방법과 때 자세히', '<div class="hint">방법(증여, 부담부증여, 매매, 저가양도, 현물출자 후 섞기' + (S.assets.some(function (a) { return g2Ok('biz', a); }) ? ', 특례 증여' : '') + ')과 때는 다 돌려 세금 합이 가장 적은 것으로 추천</div>'); }
     else h += '<div class="hint">' + esc(S.goal === 'custom' ? '직접 정한 안 ' + S.plans.length + '개를 비교해요' : S.goal === 'sell' ? '제3자 양도와 비교해요' : '넘기지 않을 때 세금만 봐요') + ' · 넘길 재산을 고르려면 <button type="button" class="tk" data-act="goal2" data-v="give">자녀에게 넘기기로</button></div>';
-    h += '<div class="sec"><h4>상속이 언제냐에 따라 — 안 넘김 vs 엔진 추천</h4><div id="g3T">' + g3Table() + '</div>' + gxMore('g3r', '읽는 법 자세히', '<div class="hint">시점마다 방법·때를 엔진이 다시 고름 · 상속개시일 = 기준일 + N년 + 1일 → 지금 한 증여는 상속인 10년, 그 밖 5년 합산(상증법 §13①) 밖 · 특례 증여 주식은 기간 관계없이 더함(조특법 §30의5⑨)' + (R && R.gbrIn ? ' · 세금 합 = 건보료 포함' : '') + '</div>') + '</div>';
+    h += '<div class="sec"><h4>상속이 언제냐에 따라 — 안 넘김 vs 추천</h4><div id="g3T">' + g3Table() + '</div>' + gxMore('g3r', '읽는 법 자세히', '<div class="hint">시점마다 방법·때를 다시 고름 · 상속개시일 = 기준일 + N년 + 1일 → 지금 한 증여는 상속인 10년, 그 밖 5년 합산(상증법 §13①) 밖 · 특례 증여 주식은 기간 관계없이 더함(조특법 §30의5⑨)' + (R && R.gbrIn ? ' · 세금 합 = 건보료 포함' : '') + '</div>') + '</div>';
     var BP = R.plans.filter(function (p) { return p.key === R.best; })[0] || R.plans[SEL] || null; if (BP && BP !== R.plans[0]) h += incSec(BP, 'g3inc', R.plans[0], '추천 안의 소득·세금 · 자금출처(' + R.N + '년 뒤 상속)');   
     h += '<div class="hint" style="text-align:center">아래 = ' + R.N + '년 뒤 상속 기준 자세한 비교(상속개시 시점은 「자세히」에서 바꿈)</div>';
     if (G3N.some(function (x) { return !g3Get(x); })) g3Tick();
@@ -1016,7 +1108,7 @@
     if (why) o = { no: why };
     else try { var M = model(); M.years = n; M.plans = [{ name: (P3M.filter(function (x) { return x[0] === m; })[0] || [m, m])[1], sents: [p3Sent(m, a)] }]; var Rn = window.ISV.calc({ story: M }), b0 = Rn.plans[0], p1 = Rn.plans[1];
       if (!p1 || !p1.sents.length) o = { no: '엔진이 문장을 뺌(지분·받는 사람 확인)' };
-      else o = { base: b0.total, total: p1.total, byTax: p1.byTax, lines: p1.lines.filter(function (l) { return !l.ref; }).map(function (l) { return { who: l.who, t: l.t, tax: l.tax, amt: l.amt }; }), dN: p1.dN, s: p1.sents[0], MN: Rn.MN, ents: (p1.ents || []).map(function (z) { return { id: z.id, name: z.name }; }), risks: p1.risks.length, refs: p1.lines.filter(function (l) { return l.ref && l.id === 'loanInt'; }).reduce(function (s2, l) { return s2 + l.amt; }, 0) }; }
+      else o = { base: b0.total, total: p1.total, byTax: p1.byTax, lines: p1.lines.filter(function (l) { return !l.ref; }).map(function (l) { return { who: l.who, t: l.t, tax: l.tax, amt: l.amt }; }), dN: p1.dN, s: p1.sents[0], MN: Rn.MN, ents: (p1.ents || []).map(function (z) { return { id: z.id, name: z.name }; }), risks: p1.risks.length, x: xOf(p1, n), x0: xOf(b0, n), refs: p1.lines.filter(function (l) { return l.ref && l.id === 'loanInt'; }).reduce(function (s2, l) { return s2 + l.amt; }, 0) }; }
     catch (e) { o = { err: String(e && e.message || e) }; }
     P3C[k] = o; return o; }
   function p3Sel() { S.p3 = S.p3 || {}; var L = p3Assets(); if (!L.some(function (a) { return a.id === S.p3.asset; })) S.p3.asset = L[0] ? L[0].id : ''; if (!S.p3.n) S.p3.n = 10; if (!S.p3.how) S.p3.how = ''; return S.p3; }
@@ -1050,44 +1142,47 @@
     P3N.forEach(function (n) { var b = null; rows.forEach(function (x) { var o = p3Get(x[0], aid, n); if (o && !o.no && !o.err) { if (b === null) base[n] = o.base; if (mins[n] == null || o.total < mins[n]) mins[n] = o.total; b = 1; } }); });
     var mxD = 1; rows.forEach(function (x) { P3N.forEach(function (n) { var o = p3Get(x[0], aid, n); if (o && o.total != null) mxD = Math.max(mxD, Math.abs(o.total - o.base)); }); });
     var h = '<div class="tw"><table class="gx-cmp"><thead><tr><th>방법 · 현상유지 대비</th>' + P3N.map(function (n) { return '<th class="r' + (n === S.p3.n ? ' on' : '') + '">' + n + '년 뒤</th>'; }).join('') + '</tr></thead><tbody>';
-    h += '<tr class="b0"><td>현상유지 세액 합계</td>' + P3N.map(function (n) { return '<td class="r' + (n === S.p3.n ? ' on' : '') + '">' + (base[n] != null ? '<span data-won="' + base[n] + '" data-k="p3.base.' + n + '">' + eok(base[n]) + '</span>' : '<span class="hint">계산 중…</span>') + '</td>'; }).join('') + '</tr>';
+    h += '<tr class="b0"><td>현상유지 세액 합계</td>' + P3N.map(function (n) { return '<td class="r' + (n === S.p3.n ? ' on' : '') + '">' + (base[n] != null ? '<span data-won="' + base[n] + '" data-k="p3.base.' + n + '">' + eok(base[n]) + '</span>' : '<span class="hint">' + (rows.every(function (x) { return !!p3Get(x[0], aid, n); }) ? '—' : '계산 중…') + '</span>') + '</td>'; }).join('') + '</tr>';
     rows.forEach(function (x) { h += '<tr' + (x[0] === curM ? ' class="cur"' : '') + '><td>' + esc(x[1]) + '</td>' + P3N.map(function (n) { var o = p3Get(x[0], aid, n), on = n === S.p3.n ? ' on' : '';
         if (!o) return '<td class="r' + on + '"><span class="hint">계산 중…</span></td>'; if (o.no) return '<td class="r' + on + '"><span class="hint">—</span></td>'; if (o.err) return '<td class="r' + on + '"><span class="tag w">멈춤</span></td>';
         var d = o.total - o.base, best = mins[n] === o.total && d < 0;
         return '<td class="r' + on + (best ? ' best' : '') + '"><span class="gx-mb"><i class="' + (d > 0 ? 'up' : 'dn') + '" style="width:' + Math.max(3, Math.abs(d) / mxD * 100).toFixed(1) + '%"></i></span><span class="' + (d > 0 ? 'up' : 'dn') + '" data-won="' + d + '" data-k="p3.d.' + x[0] + '.' + n + '">' + (d > 0 ? '+ ' : d < 0 ? '− ' : '') + eok(Math.abs(d)) + '</span></td>'; }).join('') + '</tr>'; });
-    return h + '</tbody></table></div>' + gxMore('p3why', '근거와 읽는 법 자세히', '<ul class="ls"><li>테두리 = 시점별 최소 · 빨강 = 현상유지보다 늘어남 · 「—」 = 이 재산에 못 씀(' + esc(rows.map(function (x) { var w = p3Ok(x[0], astOf(aid)); return w ? x[1] + ' : ' + w : ''; }).filter(Boolean).join(', ') || '없음') + ')</li><li>상속개시 ' + S.p3.n + '년 뒤 · 지금 증여 = 상속인 10년, 그 밖 5년 지나면 합산 제외(상증법 §13①)</li><li>때·비율 = 엔진이 찾음(5년 간격)</li></ul>'); }
+    return h + '</tbody></table></div>' + gxMore('p3why', '근거와 읽는 법 자세히', '<ul class="ls"><li>테두리 = 시점별 최소 · 빨강 = 현상유지보다 늘어남 · 「—」 = 이 재산에 못 씀(' + esc(rows.map(function (x) { var w = p3Ok(x[0], astOf(aid)); return w ? x[1] + ' : ' + w : ''; }).filter(Boolean).join(', ') || '없음') + ')</li><li>상속개시 ' + S.p3.n + '년 뒤 · 지금 증여 = 상속인 10년, 그 밖 5년 지나면 합산 제외(상증법 §13①)</li><li>때·비율 = 자동(5년 간격)</li></ul>'); }
   function p3Card() { var q = p3Sel(), a = astOf(q.asset), d = decP();
-    var h = '<div class="card gx" id="cP3"><div class="gx-h"><span class="gx-dot"></span><b>③ 이전 플랜</b>' + (a ? ' — ' + esc(aLab(a)) : '') + '</div>';
-    if (!a) return h + '<div class="hint">' + esc(pn(d)) + '(피상속인) 명의 재산이 없어요</div></div>';
+    var h = '<div class="card gx" id="cP3"><div class="gx-h"><span class="gx-dot"></span><b>③ 이전 플랜</b>' + (a ? ' — ' + esc(aLab(a)) : '') + '<span class="tag">이 재산 하나만 넘길 때</span></div>';
+    if (!a) return h + '<div class="hint must">' + esc(pn(d)) + '(피상속인) 명의 재산이 없어요</div></div>';
     var rows = p3Rows(a.id), cur = q.how, n = q.n, os = rows.map(function (x) { return { m: x[0], o: p3Get(x[0], a.id, n) }; }), done = os.filter(function (z) { return z.o && z.o.total != null; });
     var best = done.slice().sort(function (x, y) { return x.o.total - y.o.total; })[0] || null, pick = cur ? os.filter(function (z) { return z.m === cur; })[0] : best, po = pick && pick.o, pm = pick ? pick.m : '';
     var mName = function (m) { return (P3M.filter(function (x) { return x[0] === m; })[0] || [m, m])[1]; };
     if (po && po.total != null) { var dd = po.total - po.base;
-      h += '<div class="gx-big" data-won="' + po.total + '" data-k="p3.total">' + eok(po.total) + '</div><div class="gx-sub">세액 합계 · 현상유지 대비 <b class="' + (dd > 0 ? 'up' : 'dn') + '">' + eok(Math.abs(dd)) + ' ' + (dd > 0 ? '증가' : '감소') + '</b></div><div class="gx-sub2">증여자 ' + esc(pn(d)) + ' · ' + esc(cur ? '고객이 고른 전략' : '최선안(엔진이 방법마다 돌려 가장 적은 것)') + '</div>'; }
-    else h += '<div class="gx-big hint">' + (po && po.no ? esc(po.no) : po && po.err ? '계산 멈춤' : '계산 중…') + '</div>';
+      h += '<div class="gx-big" data-won="' + po.total + '" data-k="p3.total">' + eok(po.total) + '</div><div class="gx-sub">세액 합계 · 현상유지 대비 <b class="' + (dd > 0 ? 'up' : 'dn') + '">' + eok(Math.abs(dd)) + ' ' + (dd > 0 ? '증가' : '감소') + '</b>' + (dd > 0 && !cur ? ' · 이 시점은 넘기지 않는 편이 적음' : '') + '</div><div class="gx-sub2">증여자 ' + esc(pn(d)) + ' · ' + esc(cur ? '고객이 고른 전략' : '최선안(방법마다 돌려 가장 적은 것)') + '</div>'; }
+    else h += '<div class="gx-big hint">' + (po && po.no ? esc(po.no) : po && po.err ? '계산 멈춤' : os.length && os.every(function (z) { return !!z.o; }) ? esc((os.filter(function (z) { return z.o.no; })[0] || { o: { no: '쓸 수 있는 방법 없음' } }).o.no) : '계산 중…') + '</div>';
     if (cur && po && po.total != null && best && best.o) { var vd = po.total - best.o.total, same = best.m === cur;
-      h += '<div class="gx-vs"><div><small>엔진 최선안</small><b>' + esc(mName(best.m)) + '</b><span data-won="' + best.o.total + '" data-k="p3.vs.best">' + eok(best.o.total) + '</span><em>현상유지 대비 ' + dTxt(best.o.base, best.o.total) + '</em></div>' +
-        '<div class="on"><small>고객이 고른 전략</small><b>' + esc(mName(cur)) + '</b><span data-won="' + po.total + '" data-k="p3.vs.pick">' + eok(po.total) + '</span><em>' + (same ? '엔진 최선안과 같음' : '최선안보다 ' + (vd > 0 ? eok(vd) + ' 많음' : eok(-vd) + ' 적음')) + '</em></div></div>'; }
+      h += '<div class="gx-vs"><div><small>최선안</small><b>' + esc(mName(best.m)) + '</b><span data-won="' + best.o.total + '" data-k="p3.vs.best">' + eok(best.o.total) + '</span><em>현상유지 대비 ' + dTxt(best.o.base, best.o.total) + '</em></div>' +
+        '<div class="on"><small>고객이 고른 전략</small><b>' + esc(mName(cur)) + '</b><span data-won="' + po.total + '" data-k="p3.vs.pick">' + eok(po.total) + '</span><em>' + (same ? '최선안과 같음' : '최선안보다 ' + (vd > 0 ? eok(vd) + ' 많음' : eok(-vd) + ' 적음')) + '</em></div></div>'; }
     
     var recvT = pm === 'incorpC' || pm === 'giftC' ? (corp1() ? pn(corp1()) + ' (주주 ' + (corp1().holders || []).map(function (h2) { return nm(h2.who) + ' ' + Math.round(+h2.pct * 10) / 10 + '%'; }).join(', ') + ')' : '') : recvShares().map(function (o) { return nm(o.who) + ' ' + Math.round(o.pct * 10) / 10 + '%'; }).join(', ');
     h += '<div class="gx-steps"><div class="gx-st"><small>① 수증자</small><b>' + esc(pm === 'incorpC' || pm === 'giftC' ? (corp1() ? pn(corp1()) : '가족법인') : giveLab()) + '</b><div class="hint">' + esc(recvT) + '</div></div>';
     
-    h += '<div class="gx-st"><small>② 이전 방법 · ' + (cur ? '고객이 고른 전략' : '엔진 최선안') + '</small><b>' + esc(pm ? mName(pm) : '—') + '</b><div class="gx-pick"><small>고객이 고른 전략 넣기 — 누르면 엔진 최선안과 나란히 비교</small><div class="gx-pk">' +
-      '<button type="button" class="gx-pc" data-act="p3How" data-v="" aria-pressed="' + !cur + '">엔진 최선안만</button>' + rows.map(function (x) { var why = p3Ok(x[0], a); return '<button type="button" class="gx-pc" data-act="p3How" data-v="' + x[0] + '" aria-pressed="' + (x[0] === cur) + '"' + (why ? ' disabled title="' + esc(why) + '"' : '') + '>' + esc(x[1]) + '</button>'; }).join('') + '</div></div></div>';
-    var sx = po && po.s, wt = sx ? (sx.how === 'incorp' ? '현물출자 ' + (sx.when ? sx.when + '년 뒤' : '지금') + ' → ' + mixTxt(sx.mix) : (sx.when ? sx.when + '년 뒤' : '지금') + ' · 지분 100%') : '—';
-    h += '<div class="gx-st"><small>③ 이전 시기 · 지분</small><b>' + esc(wt) + '</b><div class="hint">때·비율 = 엔진이 찾음(5년 간격)</div></div>';
+    h += '<div class="gx-st"><small>② 이전 방법 · ' + (cur ? '고객이 고른 전략' : '최선안') + '</small><b>' + esc(pm ? mName(pm) : '—') + '</b><div class="gx-pick"><small>고객이 고른 전략 넣기 — 누르면 최선안과 나란히 비교</small><div class="gx-pk">' +
+      '<button type="button" class="gx-pc" data-act="p3How" data-v="" aria-pressed="' + !cur + '">최선안만</button>' + rows.map(function (x) { var why = p3Ok(x[0], a); return '<button type="button" class="gx-pc" data-act="p3How" data-v="' + x[0] + '" aria-pressed="' + (x[0] === cur) + '"' + (why ? ' disabled title="' + esc(why) + '"' : '') + '>' + esc(x[1]) + '</button>'; }).join('') + '</div></div></div>';
+    var sx = po && po.s, wt = sx ? (sx.how === 'incorp' ? '현물출자 ' + (sx.when ? sx.when + '년 뒤' : '지금') + ' → ' + mixTxt(sx.mix) : (sx.when ? sx.when + '년 뒤' : '지금') + ' · 가진 몫의 100%') : '—';
+    h += '<div class="gx-st"><small>③ 이전 시기 · 지분</small><b>' + esc(wt) + '</b><div class="hint">때·비율 = 자동(5년 간격)</div></div>';
     h += '<div class="gx-st dk"><small>④ 상속개시</small><b>' + esc(po && po.dN ? po.dN.replace(/-/g, '.') : '') + '</b><div class="hint">' + n + '년 뒤</div></div></div>';
     
     h += '<div class="gx-row"><span class="gx-l">비교 재산</span><select data-act3="asset" aria-label="비교 재산">' + p3Assets().map(function (z) { return '<option value="' + z.id + '"' + (z.id === a.id ? ' selected' : '') + '>' + esc(aLab(z) + ' ' + eok(z.value)) + '</option>'; }).join('') + '</select>';
-    h += '<span class="gx-l">상속개시 시점</span><span class="gx-chips">' + P3N.map(function (x) { return '<button type="button" class="gx-chip" data-act="p3N" data-v="' + x + '" aria-pressed="' + (x === n) + '">' + x + '년</button>'; }).join('') + '</span></div>';
+    h += '<span class="gx-l">상속개시 시점</span><span class="gx-chips">' + P3N.map(function (x) { return '<button type="button" class="gx-chip" data-act="p3N" data-v="' + x + '" aria-pressed="' + (x === n) + '">' + x + '년 뒤</button>'; }).join('') + '</span></div>';
     if (po && po.total != null) {
       h += '<div class="gx-cap">세액 합계 ' + eok(po.total) + ' · 세목별 구성</div>' + p3Strip(po.byTax, po.total, 'p3.f');
       h += '<div class="gx-cap">누가 얼마나 내나 · ' + n + '년 뒤 상속개시 기준</div>' + p3Ppl(po, n) + gxMore('p3sch', '수증자별 연도별 납부 일정 표 자세히', p3Sched(po, n));
-      if (po.refs) h += '<div class="hint">대출 이자(세금 아님 · 합계 밖) ' + eok(po.refs) + '</div>'; }
+      if (po.refs) h += '<div class="hint">대출 이자(세금 아님 · 합계 밖) ' + eok(po.refs) + '</div>';
+      if (po.x && po.x.sec) h += '<div class="gx-sec2" id="p3Sec">세금 합 ' + eok(po.total) + ' · <b>2차 포함 합 <span data-won="' + po.x.sec.all + '" data-k="p3.all2">' + eok(po.x.sec.all) + '</span></b><div class="hint">' + secTxt(po.x, 'p3') + (po.x0 && po.x0.sec ? ' · 현상유지 2차 포함 합 ' + eok(po.x0.sec.all) + ' (' + dTxt(po.x0.sec.all, po.x.sec.all) + ')' : '') + '</div></div>';
+      h += xWarn(po.x, 'p3');
+      var d2 = done.filter(function (z) { return z.o.x && z.o.x.sec; }); if (d2.length === done.length && done.length > 1 && best) { var b2x = d2.slice().sort(function (u, v) { return u.o.x.sec.all - v.o.x.sec.all; })[0]; if (b2x.m !== best.m) h += '<div class="ex" id="p3Flip">⚠ 2차 상속까지 보면 <b>' + esc(mName(b2x.m)) + '</b> 안이 가장 적음(2차 포함 합 ' + eok(b2x.o.x.sec.all) + ') · 순위는 세금 합 기준 그대로</div>'; } }
     if (best && best.o) { var bd = best.o.total - best.o.base;
       h += '<div class="gx-band"><span>최선안 <b>' + esc(mName(best.m)) + '</b></span><span class="gx-bb" data-won="' + best.o.total + '" data-k="p3.best">' + eok(best.o.total) + '</span><span>현상유지 대비 ' + eok(Math.abs(bd)) + ' ' + (bd > 0 ? '증가' : '감소') + '</span>' +
         '<details class="gx-rk" data-open="p3rk"' + (OPEN.p3rk ? ' open' : '') + '><summary>방법별 순위 · 세목 막대 펼치기 ▼</summary>' + p3Rank(done, n) + '</details></div>'; }
-    var g3 = g3Get(n); if (g3 && !g3.err) h += '<div class="hint">참고 · 엔진 추천(넘길 재산 전부 · ' + n + '년) = ' + eok(g3.best) + ' (' + dTxt(g3.base, g3.best) + ') ' + esc(g3.isBase ? '현행 유지' : g3.bestName) + '</div>';
+    var g3 = g3Get(n); if (g3 && !g3.err) h += '<div class="hint">참고 · 추천(넘길 재산 전부 · ' + n + '년) = ' + eok(g3.best) + ' (' + dTxt(g3.base, g3.best) + ') ' + esc(g3.isBase ? '현행 유지' : g3.bestName) + '</div>';
     h += '<div class="gx-cap" style="margin-top:14px"><b>상속개시 시점별 비교 그래프</b> 5·10·20·30년 뒤 · 현상유지 대비</div>' + p3Cmp(a.id, rows, pm);
     h += p3Sliders();
     if (TAB === 3) p3Tick();
@@ -1095,11 +1190,10 @@
   function p3Rank(done, n) { var ks = []; done.forEach(function (z) { Object.keys(p3Fam(z.o.byTax)).forEach(function (f) { if (ks.indexOf(f) < 0 && p3Fam(z.o.byTax)[f]) ks.push(f); }); }); ks = famOrder().filter(function (f) { return ks.indexOf(f) >= 0; });
     var L = done.slice().sort(function (x, y) { return x.o.total - y.o.total; }), mx = Math.max.apply(null, L.map(function (z) { return z.o.total; }).concat([1]));
     var bars = '<div class="gx-ppl gx-rkb" role="img" aria-label="방법별 세목 막대">' + L.map(function (z, i) { var F = p3Fam(z.o.byTax); return '<div class="gx-ppl-r"><span class="l">' + (i + 1) + '. ' + esc((P3M.filter(function (x) { return x[0] === z.m; })[0] || [0, z.m])[1]) + '</span><span class="t">' + ks.map(function (f) { return F[f] > 0 ? '<i style="width:' + Math.max(0.6, F[f] / mx * 100).toFixed(2) + '%;background:' + (P3COL[f] || '#9AA9C2') + '" title="' + esc(f + ' ' + eok(F[f])) + '"></i>' : ''; }).join('') + '</span><b data-won="' + z.o.total + '" data-k="p3.rk.' + z.m + '~bar">' + eok(z.o.total) + '</b></div>'; }).join('') + '</div><div class="gx-leg">' + ks.map(function (f) { return '<span><i style="background:' + (P3COL[f] || '#9AA9C2') + '"></i>' + esc(f) + '</span>'; }).join('') + '</div>';
-    return bars + '<div class="tw"><table class="tt2"><thead><tr><th>순위 · 방법</th>' + ks.map(function (f) { return '<th class="r">' + esc(f) + '</th>'; }).join('') + '<th class="r">합계</th></tr></thead><tbody>' + L.map(function (z, i) { var F = p3Fam(z.o.byTax);
-      return '<tr><td>' + (i + 1) + '. ' + esc((P3M.filter(function (x) { return x[0] === z.m; })[0] || [0, z.m])[1]) + '</td>' + ks.map(function (f) { return '<td class="r">' + (F[f] ? eok(F[f]) : '') + '</td>'; }).join('') + '<td class="r"><b data-won="' + z.o.total + '" data-k="p3.rk.' + z.m + '">' + eok(z.o.total) + '</b></td></tr>'; }).join('') + '</tbody></table></div>'; }
+    return bars + '<div class="tw"><table class="tt2"><thead><tr><th>순위 · 방법</th>' + ks.map(function (f) { return '<th class="r">' + esc(f) + '</th>'; }).join('') + '<th class="r">합계</th><th class="r">2차 포함 합</th></tr></thead><tbody>' + L.map(function (z, i) { var F = p3Fam(z.o.byTax);
+      return '<tr><td>' + (i + 1) + '. ' + esc((P3M.filter(function (x) { return x[0] === z.m; })[0] || [0, z.m])[1]) + '</td>' + ks.map(function (f) { return '<td class="r">' + (F[f] ? eok(F[f]) : '') + '</td>'; }).join('') + '<td class="r"><b data-won="' + z.o.total + '" data-k="p3.rk.' + z.m + '">' + eok(z.o.total) + '</b></td><td class="r">' + (z.o.x && z.o.x.sec ? '<span data-won="' + z.o.x.sec.all + '" data-k="p3.rk2.' + z.m + '">' + eok(z.o.x.sec.all) + '</span>' : '—') + ((z.o.x && (z.o.x.pay || z.o.x.yu.length)) ? ' <span class="tag w">⚠</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'; }
   function p3Sliders() { var g = +S.gProp || 0, r = S.loanRate === '' || S.loanRate == null ? 4 : +S.loanRate;
-    return '<div class="gx-sl"><div class="gx-slh"><b>시가 상승률</b><span>연 ' + g + '%</span></div><input type="range" min="0" max="10" step="0.5" value="' + g + '" data-act3="gProp" aria-label="시가 상승률"><div class="hint">0% ← 부동산 연 상승률(보유세·상속 때 값) → 10%</div></div>' +
-      '<div class="gx-sl"><div class="gx-slh"><b>대출 이자율</b><span>연 ' + r + '%</span></div><input type="range" min="0" max="10" step="0.5" value="' + r + '" data-act3="loanRate" aria-label="대출 이자율"><div class="hint">살 돈이 모자란 몫 = 은행 대출(이자만 · 원금 = 상속 때 채무)</div></div>'; }
+    return '<div class="gx-sl"><div class="gx-slh"><b>대출 이자율</b><span>연 ' + r + '%</span></div><input type="range" min="0" max="10" step="0.5" value="' + r + '" data-act3="loanRate" aria-label="대출 이자율"><div class="hint">살 돈이 모자란 몫 = 은행 대출(이자만 · 원금 = 상속 때 채무)</div></div>'; }
   
   var B2C = {};
   function b2Ev() { return S.g2 && S.g2.open && (S.g2.evs || []).filter(function (e) { return e.verb === 'buy' && +e.value > 0; })[0] || null; }
@@ -1108,53 +1202,106 @@
   function b2Key(w, n) { var e = b2Ev(), M = model(); M.years = n; M.plans = []; return JSON.stringify([M, e, w.k, w.who === 'fam' ? recvShares() : 0]); }
   function b2Calc(w, n) { var k = b2Key(w, n); if (B2C[k]) return B2C[k]; var e = b2Ev(), o;
     try { var x = Object.assign({}, e, { who: w.who, lend: w.lend ? 'auto' : '' }), SNb = g2Sents(x); SNb.forEach(function (sn) { if (!w.lend && sn.buy) { delete sn.buy.lend; if (fundOn()) sn.buy.loanAuto = true; } }); var M = model(); M.years = n; M.plans = [{ name: w.lab, sents: SNb }];
-      var Rn = window.ISV.calc({ story: M }), p1 = Rn.plans[1]; o = { total: p1.total, base: Rn.plans[0].total, byTax: p1.byTax, fund: (p1.events || []).map(function (z) { return z.fund; }).filter(Boolean)[0] || null }; } catch (er) { o = { err: String(er && er.message || er) }; }
+      var Rn = window.ISV.calc({ story: M }), p1 = Rn.plans[1]; var p0 = Rn.plans[0]; o = { total: p1.total, base: p0.total, est0: p0.estate || 0, inh0: g2Inh(p0), keep0: Math.max(0, (p0.estate || 0) - (p0.debts || 0) - g2Inh(p0)), net0: Math.max(0, (p0.estate || 0) - (p0.debts || 0)), net: Math.max(0, (p1.estate || 0) - (p1.debts || 0)), est: p1.estate || 0, inh: g2Inh(p1), keep: Math.max(0, (p1.estate || 0) - (p1.debts || 0) - g2Inh(p1)), byTax: p1.byTax, fund: (p1.events || []).map(function (z) { return z.fund; }).filter(Boolean)[0] || null, noBuy: noBuyOf(p1.events) }; } catch (er) { o = { err: String(er && er.message || er) }; }
     B2C[k] = o; return o; }
+  
+  function b2Line(w0, nSel) { var L = P3N.map(function (n) { var o = B2C[b2Key(w0, n)]; return o && o.est != null ? { n: n, a: o.net0, b: o.net, ia: o.inh0, ib: o.inh } : { n: n, err: !!(o && o.err) }; }), N = L.length;
+    if (!L.some(function (x) { return x.b != null; })) return '';
+    var X = function (i) { return (i + 0.5) / N * 100; };
+    var panel = function (ka, kb, cap, kk, tx, inv) { var mx = Math.max.apply(null, L.map(function (x) { return Math.max(x[ka] || 0, x[kb] || 0); }).concat([1])), Y = function (v) { return 90 - v / mx * 78; };
+      var line = function (key, cls) { var segs = [], cur = []; L.forEach(function (x, i) { if (x[key] != null) cur.push(X(i).toFixed(2) + ',' + Y(x[key]).toFixed(2)); else { if (cur.length > 1) segs.push(cur); cur = []; } }); if (cur.length > 1) segs.push(cur);
+        return segs.map(function (q) { return '<polyline class="' + cls + '" points="' + q.join(' ') + '" vector-effect="non-scaling-stroke"/>'; }).join(''); };
+      var dots = L.map(function (x, i) { if (x[kb] == null) return ''; var st = function (v) { return ' style="left:' + X(i).toFixed(2) + '%;top:' + Y(v).toFixed(2) + '%"'; }; return '<i class="a"' + st(x[ka]) + ' title="' + esc('유지 ' + eok(x[ka])) + '"></i><i class="p"' + st(x[kb]) + ' title="' + esc('매입 ' + eok(x[kb])) + '"></i>'; }).join('');
+      return '<div class="gx-cap" style="margin-top:14px">' + cap + '</div><div class="gx-ln' + (tx ? ' tx' : '') + '" role="img" aria-label="' + esc(cap) + ' 시점별 유지와 매입 꺾은선"><div class="gx-ln-p" style="height:' + (tx ? 120 : 100) + 'px"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + line(ka, 'a') + line(kb, 'p') + '</svg>' + dots + '</div><div class="gx-vb" style="grid-template-columns:repeat(' + N + ',minmax(0,1fr))">' + L.map(function (x) {
+        if (x[kb] == null) return '<div class="gx-vb-c"><small>' + x.n + '년 뒤</small><b class="hint">' + (x.err ? '계산 멈춤' : '계산 중…') + '</b></div>';
+        var d = x[kb] - x[ka]; return '<div class="gx-vb-c"><small' + (x.n === nSel ? ' style="font-weight:800;color:var(--ink)"' : '') + '>' + x.n + '년 뒤</small><b data-won="' + x[kb] + '" data-k="b2.ln.' + kk + '.' + x.n + '">' + eok(x[kb]) + '</b>' + (d ? '<em class="' + ((d > 0) !== !!inv ? 'up' : 'dn') + '">' + dTxt(x[ka], x[kb]) + '</em>' : '<em>같음</em>') + '<small>유지 ' + eok(x[ka]) + '</small></div>'; }).join('') + '</div></div>'; };
+    return panel('a', 'b', '상속재산(채무 뺀 값) · 유지(안 삼) → 매입(' + esc(w0.lab) + ')', 'net', false, true) + panel('ia', 'ib', '상속세 · 유지(안 삼) → 매입(' + esc(w0.lab) + ')', 'inh', true, false) +
+      '<div class="gx-leg"><span><i style="background:#BCD0EC"></i>유지(안 삼)</span><span><i style="background:#1F3A68"></i><b>매입</b>(굵은 숫자)</span></div><div class="hint">상속재산 = 상속재산가액 − 채무(대출, 임대보증금) · 산 돈, 취득세, 보유세, 이자 세금이 이미 빠진 값 · 가정 : ' + rTxt() + '</div>'; }
   function b2Todo() { var e = b2Ev(); if (!e) return null; var t = null; [S.p3 && S.p3.n || 10].concat(P3N).some(function (n) { return b2Who().some(function (w) { if (!B2C[b2Key(w, n)]) { t = { b2: w, n: n }; return true; } return false; }); }); return t; }
   
   function b2Card() { var e = b2Ev(); if (!e) return ''; var q = p3Sel(), n = q.n, W = b2Who(), d0 = B2C[b2Key(W[0], n)];
-    var os = W.map(function (w) { return { w: w, o: B2C[b2Key(w, n)] }; }).filter(function (z) { return z.o && z.o.total != null; }), best = os.slice().sort(function (a, b) { return a.o.total - b.o.total; })[0];
+    var os = W.map(function (w) { return { w: w, o: B2C[b2Key(w, n)] }; }).filter(function (z) { return z.o && z.o.total != null; }), osB = os.filter(function (z) { return !z.o.noBuy; }), allNo = os.length === W.length && !osB.length, best = osB.slice().sort(function (a, b) { return a.o.total - b.o.total; })[0];   
     var h = '<div class="card gx" id="cB2"><div class="gx-h"><span class="gx-dot"></span><b>누가 사면 좋을까</b><span class="tag">신규 취득 · ' + n + '년 뒤 상속개시</span></div>';
     if (best) { var dd = best.o.total - (d0 && d0.total != null ? d0.total : best.o.total);
-      h += '<div class="gx-band"><span>최선안 <b>' + esc(best.w.lab) + '</b></span><span class="gx-bb" data-won="' + best.o.total + '" data-k="b2.best">' + eok(best.o.total) + '</span><span>세액 합계 · ' + esc(W[0].lab) + ' 대비 ' + eok(Math.abs(dd)) + ' ' + (dd > 0 ? '증가' : '감소') + '</span></div>'; }
+      h += '<div class="gx-band"><span>최선안 <b>' + esc(best.w.lab) + '</b></span><span class="gx-bb" data-won="' + best.o.total + '" data-k="b2.best">' + eok(best.o.total) + '</span><span>세액 합계 · ' + (d0 && d0.noBuy ? '유지(안 삼)' : esc(W[0].lab)) + ' 대비 ' + eok(Math.abs(dd)) + ' ' + (dd > 0 ? '증가' : '감소') + '</span></div>'; }
+    else if (allNo) h += '<div class="ex" id="b2AllNo"><b>모두 못 삼</b> — 대출 한도 ' + ltvPct() + '%를 넘음 · ' + os.map(function (z) { return esc(z.w.lab) + ' ' + eok(z.o.noBuy.short) + ' 부족'; }).join(' / ') + '</div>';
     else h += '<div class="gx-big hint">계산 중…</div>';
-    h += '<div class="gx-row"><span class="gx-l">상속개시 시점</span><span class="gx-chips">' + P3N.map(function (x) { return '<button type="button" class="gx-chip" data-act="p3N" data-v="' + x + '" aria-pressed="' + (x === n) + '">' + x + '년</button>'; }).join('') + '</span></div>';
+    h += '<div class="gx-row"><span class="gx-l">상속개시 시점</span><span class="gx-chips">' + P3N.map(function (x) { return '<button type="button" class="gx-chip" data-act="p3N" data-v="' + x + '" aria-pressed="' + (x === n) + '">' + x + '년 뒤</button>'; }).join('') + '</span></div>';
     if (best) h += '<div class="gx-cap">' + esc(best.w.lab) + ' · 세목별 구성</div>' + p3Strip(best.o.byTax, best.o.total, 'b2.f');
+    h += b2Line(W[0], n);   
     var mxD = 1; W.forEach(function (w) { P3N.forEach(function (x) { var o = B2C[b2Key(w, x)], o0 = B2C[b2Key(W[0], x)]; if (o && o0 && o.total != null && o0.total != null) mxD = Math.max(mxD, Math.abs(o.total - o0.total)); }); });
     h += '<div class="gx-cap" style="margin-top:14px">상속개시 시점별 비교 · ' + esc(W[0].lab) + ' 대비</div><div class="tw"><table class="gx-cmp"><thead><tr><th>누가 사나</th>' + P3N.map(function (x) { return '<th class="r' + (x === n ? ' on' : '') + '">' + x + '년 뒤</th>'; }).join('') + '</tr></thead><tbody>';
-    var mins = {}; P3N.forEach(function (x) { W.forEach(function (w) { var o = B2C[b2Key(w, x)]; if (o && o.total != null && (mins[x] == null || o.total < mins[x])) mins[x] = o.total; }); });
+    var mins = {}; P3N.forEach(function (x) { W.forEach(function (w) { var o = B2C[b2Key(w, x)]; if (o && o.total != null && !o.noBuy && (mins[x] == null || o.total < mins[x])) mins[x] = o.total; }); });
     W.forEach(function (w, i) { h += '<tr' + (i === 0 ? ' class="b0"' : '') + '><td>' + esc(w.lab) + '</td>' + P3N.map(function (x) { var o = B2C[b2Key(w, x)], o0 = B2C[b2Key(W[0], x)], on = x === n ? ' on' : '';
       if (!o || !o0) return '<td class="r' + on + '"><span class="hint">계산 중…</span></td>'; if (o.err) return '<td class="r' + on + '"><span class="tag w">멈춤</span></td>';
+      if (o.noBuy) return '<td class="r' + on + '" data-k="b2.no.' + w.k + '.' + x + '"><span class="tag w">못 삼</span><div class="hint" data-won="' + o.noBuy.short + '">' + eok(o.noBuy.short) + ' 부족</div></td>';
       if (i === 0) return '<td class="r' + on + (mins[x] === o.total ? ' best' : '') + '" data-won="' + o.total + '" data-k="b2.t.0.' + x + '">' + eok(o.total) + '</td>';
       var dv = o.total - o0.total; return '<td class="r' + on + (mins[x] === o.total ? ' best' : '') + '"><span class="gx-mb"><i class="' + (dv > 0 ? 'up' : 'dn') + '" style="width:' + Math.max(3, Math.abs(dv) / mxD * 100).toFixed(1) + '%"></i></span><span class="' + (dv > 0 ? 'up' : 'dn') + '" data-won="' + dv + '" data-k="b2.d.' + w.k + '.' + x + '">' + (dv > 0 ? '+ ' : dv < 0 ? '− ' : '') + eok(Math.abs(dv)) + '</span>' + (o.fund && o.fund.lend && x === n ? '<div class="hint">대여 ' + eok(o.fund.lend) + '</div>' : '') + '</td>'; }).join('') + '</tr>'; });
     h += '</tbody></table></div>';
-    h += gxMore('b2n', '가정과 읽는 법 자세히', '<div class="gx-note">' + esc((G2K.filter(function (k) { return k[0] === e.kind; })[0] || G2K[2])[1] + ' 매입가 ' + eok(e.value) + (e.metro === false ? ' · 대도시 아님' : ' · 대도시(모름 = 대도시)') + ' · 넣은 대출 ' + eok(+e.debt || 0) + ' · 모자란 돈 = 은행 대출(연 ' + (S.loanRate === '' || S.loanRate == null ? 4 : +S.loanRate) + '%)') + '</div><div class="hint">테두리 = 시점별 최소 · 첫 줄 = 세액 합계, 아래 = 첫 줄 대비 · 사는 사람 돈 = 자금출처 카드 값 · 대여 한도 = 주주별 이익(대여금 × 4.6% × 지분) 1억 미만 최대(상증법 §45의5 · 상증령 §34의5)</div>');
+    h += gxMore('b2n', '가정과 읽는 법 자세히', '<div class="gx-note">' + esc((G2K.filter(function (k) { return k[0] === e.kind; })[0] || G2K[2])[1] + ' 매입가 ' + eok(e.value) + (e.metro === false ? ' · 대도시 아님' : ' · 대도시(모름 = 대도시)') + ' · 넣은 대출 ' + eok(+e.debt || 0) + ' · 모자란 돈 = 은행 대출(연 ' + (S.loanRate === '' || S.loanRate == null ? 4 : +S.loanRate) + '%)' + (ltvPct() ? ' · 대출 한도 = 매입가의 ' + ltvPct() + '%(은행 대출 + 임대보증금) — 넘으면 못 삼' : '')) + '</div><div class="hint">테두리 = 시점별 최소 · 첫 줄 = 세액 합계, 아래 = 첫 줄 대비 · 사는 사람 돈 = 자금출처 카드 값 · 대여 한도 = 주주별 이익(대여금 × 4.6% × 지분) 1억 미만 최대(상증법 §45의5 · 상증령 §34의5)</div>');
     if (TAB === 2) p3Tick();
     return h + '</div>'; }
   function tabBar() { return '<div class="z-tab" id="zTab" role="tablist">' + [[1, '① 지금 모습'], [2, '② 사고팔기'], [3, '③ 절감 플랜']].map(function (t) { return '<button type="button" role="tab" data-act="tab" data-v="' + t[0] + '" aria-pressed="' + (TAB === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
   function tpOpen(n) { return '<div class="tp" data-tp="' + n + '"' + (TAB === n ? '' : ' style="display:none"') + '>'; }
   var SEC = {};
   function sexOf(p) { return p.sex === 'm' || /아버지|할아버지|남편/.test(p.name || '') ? '남' : '여'; }
-  function second(P) { var H = P.heirs || {}, D = window.DEEP; if (!D || !D.second) return { ok: false, reason: '2차 상속 엔진(DEEP) 없음' };
+  
+  function growOf(P) { var w = 0, t = 0; (P.parts || []).forEach(function (z) { var k = z.kind, r = k === 'house' || k === 'officetel' || k === 'bldg' || k === 'land' ? rNum(S.gProp, 3) : k === 'cash' || k === 'ins' || k === 'ret' ? rCash() : k === 'listed' ? rInfl() : k === 'stock' || k === 'corp' ? rStk() : k === 'rcv' ? 0 : rNum(S.gOther, 3); w += z.v * r; t += z.v; });   
+    return t > 0 ? Math.round(w / t * 100) / 100 : Math.max(rNum(S.gProp, 3), rCash(), rStk()); }
+  function kids2Of(dec, sp) { if (!sp || (dec.rel !== 'me' && dec.rel !== 'spouse')) return null; var no = dec.rel === 'me' ? 'me' : 'spouse';   
+    return S.people.filter(function (q) { return q.rel === 'child' && q.of !== no && (q.alive !== false || S.people.some(function (g) { return g.rel === 'grand' && g.of === q.id && g.alive !== false; })); }); }
+  function dPlus(d0, t) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d0 || ''); if (!m) return ''; var d = new Date(Date.UTC(+m[1] + Math.max(0, Math.round(+t || 0)), +m[2] - 1, +m[3] + 1)), z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getUTCFullYear() + '-' + z(d.getUTCMonth() + 1) + '-' + z(d.getUTCDate()); }   
+  function growOwnOf(who) { var w = 0, t = 0; (R && R.assets || []).forEach(function (a) { var o = (a.owners || []).filter(function (x) { return x.who === who; })[0]; if (!o || !(a.value > 0)) return; var k = a.kind, v = a.value * (+o.pct || 0) / 100, r = k === 'house' || k === 'officetel' || k === 'bldg' || k === 'land' ? rNum(S.gProp, 3) : k === 'cash' ? rCash() : k === 'listed' ? rInfl() : k === 'stock' || k === 'corp' ? rStk() : rNum(S.gOther, 3); w += v * r; t += v; });
+    return t > 0 ? Math.round(w / t * 100) / 100 : null; }
+  function second(P, N) { N = N == null ? R.N : N; var H = P.heirs || {}, D = window.DEEP; if (!D || !D.second) return { ok: false, reason: '2차 상속 엔진(DEEP) 없음' };
     if (!P.inh || !P.inhIn) return { ok: false, reason: '1차 상속재산 없음' }; if (!H.spouse) return { ok: false, reason: '피상속인 배우자 없음 — 2차 상속 없음' };
-    var sp = personOf(H.spouse), pp = (P.people || []).filter(function (q) { return q.id === H.spouse; })[0], own = pp ? Math.max(0, pp.gross - ((P.alloc || {})[H.spouse] || 0)) : 0;
-    var kidsAges1 = (H.list || []).filter(function (x) { return !x.spouse; }).map(function (x) { var q = personOf(x.id); return q && q.age !== '' && q.age != null ? +q.age + R.N : 40; });
-    var o = { in1: P.inhIn, date: P.dN, age: (+sp.age || 60) + R.N, sex: sexOf(sp), own: own, grow: Math.max(+S.gProp || 0, +S.gOther || 0), kidsAges1: kidsAges1 }, k = JSON.stringify(o);
-    if (!SEC[k]) { try { SEC[k] = D.second(o); SEC[k].own0 = own; } catch (e) { SEC[k] = { ok: false, reason: String(e && e.message || e) }; } } return SEC[k]; }
+    var sp = personOf(H.spouse), pp = (P.people || []).filter(function (q) { return q.id === H.spouse; })[0], al = (P.alloc || {})[H.spouse] || 0, aSum = Object.keys(P.alloc || {}).reduce(function (t, k) { return t + P.alloc[k]; }, 0), dInh = Math.floor((P.debts || 0) * al / Math.max(1, aSum)), own = pp ? Math.max(0, pp.gross - al - Math.max(0, (pp.debt || 0) - dInh)) : 0;
+    var kidsAges1 = (H.list || []).filter(function (x) { return !x.spouse; }).map(function (x) { var q = personOf(x.id); return q && q.age !== '' && q.age != null ? +q.age + N : 40; });
+    var o = { in1: P.inhIn, date: P.dN, age: (+sp.age || 60) + N, sex: sexOf(sp), own: own, grow: growOf(P), kidsAges1: kidsAges1 };
+    
+    var dec = personOf(S.decedent) || {}, k2 = kids2Of(dec, sp); if (k2) { o.kids2 = k2.length; o.kidsAges1 = k2.map(function (q) { return q.age !== '' && q.age != null && q.alive !== false ? +q.age + N : 40; });
+      if (!k2.length) return { ok: false, reason: '2차 상속인이 배우자 쪽 가족(부모·형제 등)이라 계산 안 함' };
+      var kid = {}; k2.forEach(function (q) { kid[q.id] = 1; }); var p2 = (P.gifts || []).filter(function (g) { return g.from === H.spouse && kid[g.to] && g.amt > 0; }).map(function (g) { return { date: g.pd || dPlus(R.date, g.t), prior: Math.max(0, g.amt - (g.debt || 0)), priorBase: g.baseInc || 0, priorTax: g.calcInc || 0 }; }); if (p2.length) o.prior2 = p2; }
+    else if (!(H.list || []).some(function (x) { return !x.spouse && (personOf(x.id) || {}).rel !== 'parent'; }) && +P.inhIn.kids === 0) return { ok: false, reason: '2차 상속인이 배우자 쪽 가족(부모·형제 등)이라 계산 안 함' };
+    var gO = growOwnOf(H.spouse); if (gO != null) o.growOwn = gO; o.reGross = true;
+    var k = JSON.stringify(o);
+    if (!SEC[k]) { try { SEC[k] = D.second(o); SEC[k].own0 = own; SEC[k].growOwn = o.growOwn; SEC[k].kids2 = o.kids2; } catch (e) { SEC[k] = { ok: false, reason: String(e && e.message || e) }; } } return SEC[k]; }
+  
+  function payOf(P) { var D = window.DEEP, tax = g2Inh(P); if (!D || !D.pay || !P.inhIn || !(tax > 0)) return null;
+    var sm = function (f) { return (P.parts || []).filter(f).reduce(function (a, z) { return a + z.v; }, 0); }, isR = function (z) { return z.kind === 'house' || z.kind === 'officetel' || z.kind === 'bldg' || z.kind === 'land'; };
+    
+    var PI = P.payIn || { fin: Math.max(0, +P.inhIn.financial || 0), finDebt: 0 }, fn = Math.max(0, +PI.fin || 0), lst = Math.min(fn, sm(function (z) { return z.kind === 'listed'; })), unl = sm(function (z) { return z.kind === 'stock' || z.kind === 'corp'; });
+    var acqI = (P.lines || []).filter(function (l) { return l.id === 'acqI' && !l.ref; }).reduce(function (a, l) { return a + l.amt; }, 0), dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(P.dN || ''), due = dm ? new Date(Date.UTC(+dm[1], +dm[2] + 6, 0)).toISOString().slice(0, 10) : P.dN;
+    var home = sm(function (z) { var a = R && R.assets ? R.assets.filter(function (x) { return x.id === z.id; })[0] : null; return z.kind === 'house' && a && a.live; });
+    try { var r0 = D.pay({ tax: tax, estate: P.estate || 0, priorHeir: P.inhIn.priorHeir || 0, fin: fn - lst, finDebt: +PI.finDebt || 0, cashNoDebt: true, extra: acqI, listed: lst, re: sm(isR), sec: unl, unlisted: unl, home: home, in1: P.inhIn, date: due }), irX = +PI.irX || 0;
+      if (r0 && PI.insRet > 0) { r0.cash = (r0.cash || 0) + irX; r0.short = Math.max(0, (r0.need != null ? r0.need : r0.tax) - r0.cash); r0.notes = (r0.notes || []).concat(['낼 수 있는 돈에 상속인이 받는 사망보험금·퇴직금 ' + eok(PI.insRet) + ' 포함(상속재산 몫은 예금과 같이 · 나머지 ' + eok(irX) + ' 더함)']); }   
+      return r0; } catch (e) { return null; } }
+  
+  function xOf(P, N) { var o = { pay: null, yu: [], sec: null }; if (!P) return o;
+    try { var py = payOf(P); if (py && py.short > 0) o.pay = { tax: py.tax, acq: py.extra || 0, need: py.need != null ? py.need : py.tax, cash: py.cash, short: py.short, notes: (py.notes || []).slice(), inst: py.inst ? (py.inst.ok ? '연부연납 : 최대 ' + py.inst.maxYears + '년 · 신고기한 때 ' + eok(py.inst.first) + ' · 가산금 합 ' + eok(py.inst.interest) : '연부연납 : ' + (py.inst.reason || '안 됨')) : '', instN: py.inst && py.inst.notes || [], mul: py.mul ? '물납 : ' + (py.mul.ok ? '요건 충족 · 한도 ' + eok(py.mul.limit) : '요건 안 됨') + ' — ' + py.mul.req.map(function (q) { return (q.ok ? '○ ' : '× ') + q.t + '(' + q.v + ')'; }).join(' / ') : '', law: py.law };
+      (P.yuryu && P.yuryu.rows || []).forEach(function (r) { if (r.short > 0) o.yu.push({ who: r.id, short: r.short, yu: r.yu, got: r.got }); }); o.yuB = P.yuryu ? P.yuryu.base : 0; o.yuInc = !!(P.yuryu && P.yuryu.incorp);
+      var sc = second(P, N); if (sc && sc.ok && sc.cur) o.sec = { tax2: sc.cur.tax2, tax1: sc.cur.tax1, sum12: sc.cur.total, all: P.total + sc.cur.tax2, years: sc.years, d2: sc.d2, who: P.heirs.spouse }; } catch (e) { if (window.console) console.warn(e); }
+    return o; }
+  function secTxt(x, k) { return x && x.sec ? '2차 상속세(' + esc(nm(x.sec.who)) + ' 사망 때 · ' + x.sec.years + '년 뒤) <b data-won="' + x.sec.tax2 + '" data-k="' + k + '.tax2">' + eok(x.sec.tax2) + '</b>' : ''; }
+  function xWarn(x, key) { if (!x) return ''; var h = '';
+    if (x.pay) h += '<div class="ex xw" data-xw="pay"><b>상속세 낼 현금 부족</b> — 상속세 ' + eok(x.pay.tax) + (x.pay.acq > 0 ? ' + 상속 취득세 ' + eok(x.pay.acq) + ' = ' + eok(x.pay.need) : '') + ' 중 예금·상장주식으로 낼 수 있는 돈 ' + eok(x.pay.cash) + ' → <b data-won="' + x.pay.short + '" data-k="' + key + '.payShort">' + eok(x.pay.short) + '</b> 부족' +
+      '<details class="gx-more" data-open="' + key + 'pay"' + (OPEN[key + 'pay'] ? ' open' : '') + '><summary>연부연납·물납 자세히</summary><div class="mb"><ul class="ls">' + [x.pay.inst].concat(x.pay.instN, [x.pay.mul], x.pay.notes).filter(Boolean).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul><div class="hint">' + esc(x.pay.law || '') + '</div></div></details></div>';
+    if (x.yu.length) h += '<div class="ex xw" data-xw="yu"><b>유류분</b> <span class="tag g">추정 · 민법</span> — ' + x.yu.map(function (z) { return esc(nm(z.who)) + ' 유류분 <b data-won="' + z.short + '" data-k="' + key + '.yu.' + esc(z.who) + '">' + eok(z.short) + '</b> 부족(추정)'; }).join(' / ') + ' — 다툼이 생길 수 있음<div class="hint">유류분 = 법정상속분 × 1/2(직계존속 1/3) × 기초재산 ' + eok(x.yuB) + '(상속개시 때 재산 + 증여재산(상속개시 때 값) − 채무 · 민법 §1112, §1113, §1114, §1118) · 받는 몫 = 받은 증여 + 지정받은 몫 + 구체적 상속분 − 채무 분담(민법 §1008 · 대법원 2017다235791) · 세금 합과 순위에 안 넣음' + (x.yuInc ? ' · 증여한 주식은 넣음, 대가 받고 넘긴 몫은 안 넣음' : '') + '</div></div>';
+    return h; }
   function secondBox(P, two) { var r = second(P), key = 'inh2', body;
     if (!r.ok) body = '<div class="hint">' + esc(r.reason) + '</div>';
     else { var c = r.cur, b = r.best, sp = personOf(P.heirs.spouse), same = Math.abs(c.tax1 - (P.inh.payable10 != null ? P.inh.payable10 : P.inh.payableTax)) < 1;
       var tr = function (k, v, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + k + '</td><td class="r nw">' + v + '</td></tr>'; };
       body = '<table class="st2"><tbody>' + tr('2차 상속개시', r.years + '년 뒤(' + esc(r.d2) + ') · ' + esc(pn(sp)) + ' 사망 가정') + tr('1차 때 ' + esc(pn(sp)) + ' 실제 상속분', eok(c.amt)) + tr('1차 배우자상속공제', eok(c.spDed)) + tr('1차 상속세', eok(c.tax1)) +
         tr('2차 상속재산<div class="hint">(배우자 몫 − 1차 상속세 중 배우자 몫 + 배우자 본인 재산 ' + eok(r.own) + ') × 오름 ' + r.grow + '%/년</div>', eok(c.est2)) + (c.reCredit ? tr('단기재상속 세액공제(§30)', eok(c.reCredit)) : '') + tr('2차 상속세', eok(c.tax2)) + tr('1차 + 2차 합', eok(c.total), 'sum') +
-        (b && b.total < c.total - 0.5 ? tr('배우자 실제 상속분 조정 : ' + eok(b.amt) + '일 때<div class="hint">' + (b.amt < 5e8 ? '배우자상속공제는 최소 5억(§19④) · ' : '') + '엔진이 0 ~ 법정상속분을 훑은 최소 · 1차 ' + eok(b.tax1) + ' + 2차 ' + eok(b.tax2) + '</div>', eok(b.total) + ' <span class="dn">▼' + eok(c.total - b.total) + '</span>') : tr('배우자 몫 조정', '지금 나눔이 1차 + 2차 합 최소')) + '</tbody></table>' +
+        (b && b.total < c.total - 0.5 ? tr('배우자 실제 상속분 조정 : ' + eok(b.amt) + '일 때<div class="hint">' + (b.amt < 5e8 ? '배우자상속공제는 최소 5억(§19④) · ' : '') + '0 ~ 법정상속분을 훑은 최소 · 1차 ' + eok(b.tax1) + ' + 2차 ' + eok(b.tax2) + '</div>', eok(b.total) + ' <span class="dn">▼' + eok(c.total - b.total) + '</span>') : tr('배우자 몫 조정', '지금 나눔이 1차 + 2차 합 최소')) + '</tbody></table>' +
         (same ? '' : '<div class="ex">1차 상속세가 위 표와 다름 — 확인 필요(2차 엔진은 배우자 실제 상속분을 따로 훑음)</div>') +
-        '<details><summary>2차 계산 가정</summary><ul class="ls">' + r.notes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '<li>배우자 본인 재산 ' + eok(r.own0) + ' = 엔진 사람별 받은 재산 − 1차 상속분(엔진 밖 빼기) · 오름률 = 부동산·현금 중 큰 값</li></ul></details>'; }
+        '<details><summary>2차 계산 가정</summary><ul class="ls">' + r.notes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '<li>배우자 본인 재산 ' + eok(r.own0) + ' = 사람별 재산 − 1차 상속 몫 − 본인 대출·보증금(더하기·빼기만) · 오름률 = 1차에 받은 몫은 연 ' + r.grow + '%(1차 상속재산 구성으로 가중평균), 배우자 본인 재산은 연 ' + (r.growOwn != null ? r.growOwn : r.grow) + '%(본인 재산 구성으로 가중평균)</li>' + (r.kids2 != null ? '<li>2차 상속인 = ' + esc(pn(sp)) + '의 자녀 ' + r.kids2 + '명(민법 §1000①1호)</li>' : '') + '<li>단기재상속 세액공제의 재상속분 = 받은 재산가액(채무 빼기 전) − 낸 1차 상속세(상증법 §30②1호)</li><li>2차 때 세법 = 올해 세법 그대로 · 배우자가 그 사이 쓰는 돈, 번 돈, 다시 하는 증여는 안 봄</li></ul></details>'; }
     return '<details class="more" data-open="' + key + '"' + (OPEN[key] ? ' open' : '') + '><summary>2차 상속(' + esc(P.heirs && P.heirs.spouse ? pn(personOf(P.heirs.spouse)) : '배우자') + ' 사망 때) — 참고, 총부담 밖<small>' + esc(two ? P.name : '현행 유지') + ' 기준 · 1차 + 2차 합산, 단기재상속 세액공제, 배우자 몫 조정</small></summary><div class="mb">' + body + '</div></details>'; }
   function fillAuto() { if (!R) return;
     document.querySelectorAll('[data-auto]').forEach(function (el) { el.textContent = ''; });
     R.plans.slice(1).forEach(function (p, pi) { (p.sents || []).forEach(function (x, j) { var el = document.querySelector('[data-auto="' + pi + '.' + j + '"]');
-      if (el && (x.auto || x.whenAuto || x.how === 'incorp')) el.textContent = '→ 엔진이 고름 : ' + methodTxt(x, R.MN); }); }); }
+      if (el && (x.auto || x.whenAuto || x.how === 'incorp')) el.textContent = '→ 자동 추천 : ' + methodTxt(x, R.MN); }); }); }
 
   function openLens(ix) {
     var P = R.plans[SEL], l = P.lines[ix]; if (!l) return; SHEET = null; SHEET_LAST = null;
@@ -1218,30 +1365,31 @@
     if (a === 'shX') { closeSheet(); return; }
     if (a === 'dec2') { S.decedent = v; SELUSER = false; }
     
-    if (a === 'tab' || (a === 'gate')) { TAB = +v || 1; if (TAB === 2) { S.g2 = S.g2 || { open: false, evs: [] }; S.g2.open = true; if (!S.g2.evs.length) S.g2.evs.push(g2New('buy')); recalc(); } else renderRes(); var rs = $('res'); if (rs && rs.getBoundingClientRect().top < 0) rs.scrollIntoView({ block: 'start' }); return; }
+    if (a === 'tab' || (a === 'gate')) { TAB = +v || 1; if (TAB === 2) { S.g2 = S.g2 || { open: false, evs: [] }; S.g2.open = true; if (!S.g2.evs.length) S.g2.evs.push(Object.assign(g2New('buy'), { ex: true })); recalc(); } else renderRes(); var rs = $('res'); if (rs && rs.getBoundingClientRect().top < 0) rs.scrollIntoView({ block: 'start' }); return; }
     if (a === 'p3N') { S.p3 = S.p3 || {}; S.p3.n = +v; renderRes(); return; }
     if (a === 'p3How') { S.p3 = S.p3 || {}; S.p3.how = v || ''; renderRes(); return; }
-    if (a === 'gateOld') { if (v === '3') { var g3 = $('cG3'); if (g3) g3.scrollIntoView({ behavior: 'smooth' }); return; } S.g2 = S.g2 || { open: false, evs: [] }; S.g2.open = !S.g2.open; if (S.g2.open && !S.g2.evs.length) S.g2.evs.push(g2New('buy')); recalc(); if (S.g2.open) { var g2 = $('cG2'); if (g2) g2.scrollIntoView({ behavior: 'smooth' }); } return; }
+    if (a === 'gateOld') { if (v === '3') { var g3 = $('cG3'); if (g3) g3.scrollIntoView({ behavior: 'smooth' }); return; } S.g2 = S.g2 || { open: false, evs: [] }; S.g2.open = !S.g2.open; if (S.g2.open && !S.g2.evs.length) S.g2.evs.push(Object.assign(g2New('buy'), { ex: true })); recalc(); if (S.g2.open) { var g2 = $('cG2'); if (g2) g2.scrollIntoView({ behavior: 'smooth' }); } return; }
     if (a === 'g2Add') { S.g2 = S.g2 || { open: true, evs: [] }; S.g2.evs.push(g2New(v)); recalc(); return; }
     if (a === 'g2Rm' && S.g2) { S.g2.evs.splice(+b.getAttribute('data-ev'), 1); recalc(); return; }   
     if (a === 'g2Verb' && S.g2 && S.g2.evs[k]) { S.g2.evs[k].verb = v; g2Fix(S.g2.evs[k]); recalc(); return; }
     if (a === 'g3A') { S.g3 = S.g3 || { off: {} }; S.g3.off = S.g3.off || {}; S.g3.off[v] = !S.g3.off[v]; SELUSER = false; recalc(); return; }
-    if (a === 'pick') { closeSheet(); pick(v); scrollTo(0, 0); return; }
-    if (a === 'blank2') { closeSheet(); toBlank(); return; }
+    if (a === 'pick') { closeSheet(); undoKeep('예시 가족으로 바꿨어요 · 방금 입력은'); pick(v); undoShow(); scrollTo(0, 0); return; }
+    if (a === 'blank2') { closeSheet(); undoKeep('입력을 모두 지웠어요'); toBlank(); undoShow(); return; }
     if (a === 'addSp') addPerson('spouse');
     if (a === 'kidsN') { var n = +v; while (kidsL().length < n) addPerson('child');
       while (kidsL().length > n) { var c = kidsL()[kidsL().length - 1]; grandsOf(c.id).forEach(function (g) { rmPerson(g.id); }); rmPerson(c.id); } closeSheet(); }
     if (a === 'grandN') { var of = b.getAttribute('data-of'), m = +v; while (grandsOf(of).length < m) addPerson('grand', of); while (grandsOf(of).length > m) { var G = grandsOf(of); rmPerson(G[G.length - 1].id); } if (/^grand:/.test(SHEET || '')) closeSheet(); }
     if (a === 'addP2') { var q = addPerson(v); SHEET = 'person:' + q.id; }
-    if (a === 'rmP2') { var rp = personOf(v); if (rp) { if (rp.rel === 'child') grandsOf(rp.id).forEach(function (g) { rmPerson(g.id); }); rmPerson(rp.id); } closeSheet(); }
+    if (a === 'rmP2') { var rp = personOf(v); if (rp) { undoKeep(pn(rp) + ' 뺐어요', true); setTimeout(undoShow, 0); if (rp.rel === 'child') grandsOf(rp.id).forEach(function (g) { rmPerson(g.id); }); rmPerson(rp.id); } closeSheet(); }
     if (a === 'addA2') { var na = { id: uid('a'), kind: 'house', name: KN.house, value: '', owners: [{ who: S.decedent || 'me', pct: 100 }] }; S.assets.push(na); SHEET = 'asset:' + na.id; }
-    if (a === 'kindG2') { var gk = KG.filter(function (z) { return z[0] === b.getAttribute('data-g'); })[0]; if (gk && gk[2].indexOf(as.kind) < 0) { var auto = !as.name || as.name === KN[as.kind] || /^(주택|오피스텔|상가·건물|토지|현금·예금|상장주식|비상장 회사 주식|법인 지분)( \d+)?$/.test(as.name); var num = (/ (\d+)$/.exec(as.name || '') || [])[1]; as.kind = gk[2][0]; if (auto) as.name = KN[as.kind] + (num ? ' ' + num : ''); } }
+    if (a === 'kindG2') { var gk = KG.filter(function (z) { return z[0] === b.getAttribute('data-g'); })[0]; if (gk && gk[2].indexOf(as.kind) < 0) { var auto = !as.name || as.name === KN[as.kind] || /^(주택|오피스텔|상가·건물|토지|현금·예금|상장주식|비상장 회사 주식|법인 지분|사망보험금|퇴직금\(사망 때\))( \d+)?$/.test(as.name); var num = (/ (\d+)$/.exec(as.name || '') || [])[1], wasIR = isIR(as); as.kind = gk[2][0]; if (auto) as.name = KN[as.kind] + (num ? ' ' + num : '');
+      if (isIR(as) && !wasIR) as.owners = (as.owners || []).filter(function (o) { return o.who !== S.decedent; }); else if (!isIR(as) && wasIR && !(as.owners || []).length) as.owners = [{ who: S.decedent || 'me', pct: 100 }]; } }   
     if (a === 'own2') { var sp = spouseP(); as.owners = v === 'half' ? [{ who: 'me', pct: 50 }, { who: sp.id, pct: 50 }] : [{ who: v, pct: 100 }]; SPLIT[as.id] = false; }
     if (a === 'split') { SPLIT[v] = !SPLIT[v]; var sa = astOf(v); if (SPLIT[v] && sa && (sa.owners || []).length < 2) { var other = (spouseP() || S.people.filter(function (x) { return x.id !== 'me' && x.rel !== 'corp'; })[0]); if (other) sa.owners = [{ who: (sa.owners[0] || { who: 'me' }).who, pct: 50 }, { who: other.id === (sa.owners[0] || {}).who ? 'me' : other.id, pct: 50 }]; } }
     if (a === 'val') { as.value = +v * EOK; closeSheet(); }
-    if (a === 'own3' && as) { as.owners = toggleOw(as.owners, v); if (!as.owners.length) as.owners = [{ who: v, pct: 100 }]; }
+    if (a === 'own3' && as) { as.owners = toggleOw(as.owners, v); if (!as.owners.length && !isIR(as)) as.owners = [{ who: v, pct: 100 }]; }
     if (a === 'hold3') { var hc = personOf(b.getAttribute('data-c')); if (hc) { if (Array.isArray(S.recv)) { var T = goalTargets().slice(); setRecv(T.indexOf(v) >= 0 ? T.filter(function (x) { return x !== v; }) : T.concat([v])); } else hc.holders = toggleOw(hc.holders, v, true); } }
-    if (a === 'rmA2') { rmAsset(aid); closeSheet(); }
+    if (a === 'rmA2') { undoKeep(((as && as.name) || '재산') + ' 뺐어요', true); rmAsset(aid); closeSheet(); setTimeout(undoShow, 0); }
     
     if (a === 'rgM' && as) as.metro = v === 'y' ? true : v === 'n' ? false : '';   
     if (a === 'rgA' && as) as.adj = v === 'y';
@@ -1301,23 +1449,41 @@
 
   function pick(id) { SAMPLE_ID = id; var f = SAMPLES.filter(function (x) { return x.id === id; })[0]; S = f ? fromSample(f) : blank(); SEL = 0; SELUSER = false; R = null; renderInp(); recalc(); }
   function toBlank() { SAMPLE_ID = ''; S = blank(); SEL = 0; SELUSER = false; R = null; SPLIT = {}; renderInp(); recalc(); scrollTo(0, 0); }
+  
+  var UNDO = null, UNDO_T = null;
+  function undoKeep(label, always) { UNDO = null; if (!S || (!always && !S.assets.length)) return; try { UNDO = { S: clone(S), id: SAMPLE_ID, label: label }; } catch (e) { UNDO = null; } }
+  function undoHide() { clearTimeout(UNDO_T); var el = $('undoBar'); if (el) el.classList.remove('on'); }
+  function undoShow() { if (!UNDO) return; var el = $('undoBar'); if (!el) { el = document.createElement('div'); el.id = 'undoBar'; el.setAttribute('role', 'status'); document.body.appendChild(el);
+      el.addEventListener('click', function (e) { if (e.target.closest('[data-undo]')) undoDo(); else if (e.target.closest('[data-undox]')) { UNDO = null; undoHide(); } }); }
+    el.innerHTML = '<span>' + esc(UNDO.label) + '</span><button type="button" data-undo="1">되돌리기</button><button type="button" data-undox="1" aria-label="닫기">×</button>'; el.classList.add('on'); clearTimeout(UNDO_T); UNDO_T = setTimeout(function () { UNDO = null; undoHide(); }, 12000); }
+  function undoDo() { if (!UNDO) return; S = UNDO.S; SAMPLE_ID = UNDO.id; UNDO = null; undoHide(); SEL = 0; SELUSER = false; R = null; renderInp(); recalc(); }
 
   function init() {
     if (!load()) { SAMPLE_ID = ''; S = blank(); }
     renderInp(); recalc();
     $('goRes').onclick = function () { $('res').scrollIntoView({ behavior: 'smooth' }); };
     var gr = function () { var t = $('res').getBoundingClientRect().top; $('goRes').style.visibility = t < innerHeight * 0.9 ? 'hidden' : 'visible'; }; addEventListener('scroll', gr, { passive: true }); addEventListener('resize', gr); setTimeout(gr, 50);
-    $('blank').onclick = function () { closeSheet(); toBlank(); };
+    $('blank').onclick = function () { closeSheet(); undoKeep('입력을 모두 지웠어요'); toBlank(); undoShow(); };
     document.addEventListener('toggle', function (e) { var k = e.target && e.target.getAttribute && e.target.getAttribute('data-open'); if (k) OPEN[k] = e.target.open; }, true);
-    document.addEventListener('input', function (e) { if (e.target.getAttribute && e.target.getAttribute('data-act3') && e.target.type === 'range') { var lb = e.target.parentNode.querySelector('.gx-slh span'); if (lb) lb.textContent = '연 ' + e.target.value + '%'; return; } if (e.target.id === 'yrs') { $('yrsV').textContent = e.target.value + '년 뒤'; return; } if (e.target.closest && e.target.closest('#inp,#lens')) onEdit(e); });
-    document.addEventListener('change', function (e) { if (e.target.id === 'yrs') { S.years = +e.target.value; renderInp(); recalc(); return; }
+    document.addEventListener('input', function (e) { var rk = e.target.getAttribute && e.target.type === 'range' && e.target.getAttribute('data-rt'); if (rk) { var bx = e.target.closest('.rt'), put = function (el) { var em = el.parentNode.querySelector('.rt-h em'); if (em) em.textContent = '연 ' + el.value + '%'; }; put(e.target); if (rk === 'all' && bx) [].forEach.call(bx.querySelectorAll('input[data-rt]'), function (x) { x.value = e.target.value; put(x); }); return; }
+      if (e.target.getAttribute && e.target.getAttribute('data-act3') && e.target.type === 'range') { var lb = e.target.parentNode.querySelector('.gx-slh span'); if (lb) lb.textContent = '연 ' + e.target.value + '%'; return; } if (e.target.id === 'yrs') { $('yrsV').textContent = e.target.value + '년 뒤'; return; } if (e.target.closest && e.target.closest('#inp,#lens')) onEdit(e); });
+    document.addEventListener('change', function (e) { var rk = e.target.getAttribute && e.target.getAttribute('data-rt'); if (rk) { rSet(rk, e.target.value); renderInp(); recalc(); return; }
+      if (e.target.id === 'yrs') { S.years = +e.target.value; renderInp(); recalc(); return; }
       var a3 = e.target.getAttribute && e.target.getAttribute('data-act3'); if (a3) { if (e.type !== 'change') { if (e.target.type === 'range') { var lb = e.target.parentNode.querySelector('.gx-slh span'); if (lb) lb.textContent = '연 ' + e.target.value + '%'; } return; }
         S.p3 = S.p3 || {}; if (a3 === 'how' || a3 === 'asset') { S.p3[a3] = e.target.value; renderRes(); return; } if (a3 === 'gProp') { S.gProp = +e.target.value; renderInp(); recalc(); return; } if (a3 === 'loanRate') { S.loanRate = +e.target.value; recalc(); return; } return; }
-      var g2p = e.target.getAttribute && e.target.getAttribute('data-g2'); if (g2p && S.g2) { var gk = g2p.split('.'), ge = S.g2.evs[+gk[0]]; if (ge && (gk[1] === 'aAdj' || gk[1] === 'aMetro')) { var gA = astOf(ge.asset); if (gA) gA[gk[1] === 'aAdj' ? 'adj' : 'metro'] = readVal(e.target); recalc(); return; } if (ge && gk[1] === 'cash') { g2CashSet(personOf(ge.who), readVal(e.target)); renderInp(); recalc(); return; } if (ge) { ge[gk[1]] = readVal(e.target); if (gk[1] === 'who') ge.asset = ''; g2Fix(ge); recalc(); } return; } if (e.target.closest && e.target.closest('#inp,#lens')) onEdit(e); });
+      var g2p = e.target.getAttribute && e.target.getAttribute('data-g2'); if (g2p && S.g2) { var gk = g2p.split('.'), ge = S.g2.evs[+gk[0]]; if (ge && (gk[1] === 'aAdj' || gk[1] === 'aMetro')) { var gA = astOf(ge.asset); if (gA) gA[gk[1] === 'aAdj' ? 'adj' : 'metro'] = readVal(e.target); recalc(); return; } if (ge && gk[1] === 'cash') { g2CashSet(personOf(ge.who), readVal(e.target)); renderInp(); recalc(); return; } if (ge) { ge[gk[1]] = readVal(e.target); ge.ex = false; if (gk[1] === 'who') ge.asset = ''; g2Fix(ge); recalc(); } return; } if (e.target.closest && e.target.closest('#inp,#lens')) onEdit(e); });
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLens(); });
+    
+    (function () { var depth = 0, self = false, on = function (id) { var el = $(id); return !!el && el.classList.contains('on'); }, any = function () { return on('lensBg') || on('sBg'); };
+      if (!window.MutationObserver || !history.pushState) return;
+      var mo = new MutationObserver(function () { var o = any();
+        if (o && !depth) { depth = 1; try { history.pushState({ s2ov: 1 }, ''); } catch (e) { depth = 0; } }
+        else if (!o && depth) { depth = 0; if (history.state && history.state.s2ov) { self = true; history.back(); } } });
+      ['lensBg', 'sBg'].forEach(function (id) { var el = $(id); if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] }); });
+      addEventListener('popstate', function () { if (self) { self = false; return; } if (!any()) return; depth = 0; if (on('lensBg')) { closeSheet(); closeLens(); } if (on('sBg')) $('sBg').click(); }); })();
   }
   
-  window.ISV2_UI = { fund: { live: liveP, salG: salGP, kidInc: kidIncDef, of: fundOf, on: fundOn, hh: hhOf, cash: fundCash, sal: SAL_DEF, rent: rentDef }, tab: function (n) { TAB = n; if (n === 2) { S.g2 = S.g2 || { open: false, evs: [] }; S.g2.open = true; if (!S.g2.evs.length) S.g2.evs.push(g2New('buy')); recalc(); } else renderRes(); }, p3: { calc: p3Calc, get: p3Get, sel: p3Sel, rows: p3Rows, b2: b2Calc, b2who: b2Who }, now: function () { return NOW; }, g2: { set: function (L) { S.g2 = { open: true, evs: L.map(function (x) { return g2Fix(Object.assign(g2New(x.verb), x)); }) }; recalc(); return G2R; }, run: function () { return G2R; }, close: function () { if (S.g2) S.g2.open = false; recalc(); } }, g3: { calc: function (n) { return g3Calc(n); }, get: function (n) { return g3Get(n); }, all: function () { return G3N.map(g3Calc); }, off: function (id, v) { S.g3 = S.g3 || { off: {} }; S.g3.off = S.g3.off || {}; S.g3.off[id] = v !== false; recalc(); } }, recv: { sync: syncHold, targets: goalTargets, shares: recvShares, set: function (L) { setRecv(L); }, pct: setRecvPct, link: function () { S.recvLink = true; S.recvPct = null; }, ok: recvOk }, pick: function (id) { pick(id); return R; }, state: function () { return S; }, result: function () { return R; }, model: model, sel: function (i) { SEL = i; SELUSER = true; renderRes(); }, years: function (n) { S.years = n; renderInp(); recalc(); return R; }, lens: openLens, closeLens: closeLens, sheet: function () { return SHEET; }, share: { even: evenOw, corpEven: corpEven, toggle: toggleOw, set: setShare, ymd: ymd, stdDef: stdDef, stdRateLab: stdRateLab, CORP_SH: CORP_SH, CORP_PAR: CORP_PAR } };
+  window.ISV2_UI = { date: function (d) { FIXD = /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : ''; renderInp(); recalc(); return S.date; }, asm: asmX, x: { of: xOf, second: second, pay: payOf, grow: growOf }, undo: { keep: undoKeep, show: undoShow, back: undoDo }, house: { live: liveOf, set: liveSet, txt: liveTxt, on: HRon, is: isHs }, fund: { live: liveP, salG: salGP, kidInc: kidIncDef, of: fundOf, on: fundOn, hh: hhOf, cash: fundCash, sal: SAL_DEF, rent: rentDef }, tab: function (n) { TAB = n; if (n === 2) { S.g2 = S.g2 || { open: false, evs: [] }; S.g2.open = true; if (!S.g2.evs.length) S.g2.evs.push(Object.assign(g2New('buy'), { ex: true })); recalc(); } else renderRes(); }, p3: { calc: p3Calc, get: p3Get, sel: p3Sel, rows: p3Rows, b2: b2Calc, b2who: b2Who }, now: function () { return NOW; }, g2: { set: function (L) { S.g2 = { open: true, evs: L.map(function (x) { return g2Fix(Object.assign(g2New(x.verb), x)); }) }; recalc(); return G2R; }, run: function () { return G2R; }, close: function () { if (S.g2) S.g2.open = false; recalc(); } }, g3: { calc: function (n) { return g3Calc(n); }, get: function (n) { return g3Get(n); }, all: function () { return G3N.map(g3Calc); }, off: function (id, v) { S.g3 = S.g3 || { off: {} }; S.g3.off = S.g3.off || {}; S.g3.off[id] = v !== false; recalc(); } }, recv: { sync: syncHold, targets: goalTargets, shares: recvShares, set: function (L) { setRecv(L); }, pct: setRecvPct, link: function () { S.recvLink = true; S.recvPct = null; }, ok: recvOk }, pick: function (id) { pick(id); return R; }, state: function () { return S; }, result: function () { return R; }, model: model, sel: function (i) { SEL = i; SELUSER = true; renderRes(); }, years: function (n) { S.years = n; renderInp(); recalc(); return R; }, lens: openLens, closeLens: closeLens, sheet: function () { return SHEET; }, share: { even: evenOw, corpEven: corpEven, toggle: toggleOw, set: setShare, ymd: ymd, stdDef: stdDef, stdRateLab: stdRateLab, CORP_SH: CORP_SH, CORP_PAR: CORP_PAR } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

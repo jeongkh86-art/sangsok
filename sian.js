@@ -11,6 +11,7 @@
   }).join('') + '<b class="sb-n"></b><button type="button" class="sb-t" aria-pressed="false">설명</button>';
   document.body.insertBefore(bar, document.body.firstChild);
   if (ONLY) [].forEach.call(bar.querySelectorAll('[data-sv], .sb-l'), function (x) { x.style.display = 'none'; });
+  if (ONLY) { bar.style.display = 'none'; html.classList.add('sb-off'); }   
 
   function anchor() {   
     var y = 110, x = Math.min(innerWidth - 20, Math.max(20, innerWidth / 2));

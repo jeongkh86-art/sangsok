@@ -3,10 +3,10 @@
   'use strict';
   var EOK = 1e8;
   var RN = { me: '본인', spouse: '배우자', child: '자녀', grand: '손주', inlaw: '사위·며느리', parent: '부모', sibling: '형제자매', other: '그 밖', corp: '가족법인' };
-  var KN = { house: '주택', officetel: '오피스텔', bldg: '상가·건물', land: '토지', cash: '현금·예금', listed: '상장주식', stock: '비상장 회사 주식', corp: '법인 지분' };
+  var KN = { house: '주택', officetel: '오피스텔', bldg: '상가·건물', land: '토지', cash: '현금·예금', listed: '상장주식', stock: '비상장 회사 주식', corp: '법인 지분', ins: '사망보험금', ret: '퇴직금(사망 때)' };   
   
   var KADD = [['house', '주택(아파트)', '동거주택 상속공제'], ['bldg', '상가·건물', '임대보증금, 대출'], ['land', '토지', '공시지가'], ['officetel', '오피스텔', '주거용 여부'],
-    ['cash', '현금·예금', '금융재산 상속공제'], ['listed', '상장주식', '금융재산'], ['stock', '비상장 회사 주식', '가업상속공제'], ['corp', '법인 지분', '가족법인 등']];
+    ['cash', '현금·예금', '금융재산 상속공제'], ['listed', '상장주식', '금융재산'], ['stock', '비상장 회사 주식', '가업상속공제'], ['corp', '법인 지분', '가족법인 등'], ['ins', '사망보험금', '받는 사람, 보험료 낸 비율'], ['ret', '퇴직금(사망 때)', '받는 사람, 세금 뺀 금액']];
   var ORD = ['첫째', '둘째', '셋째', '넷째', '다섯째', '여섯째', '일곱째', '여덟째'];
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function eok(v) { v = Math.round(+v || 0); var s = v < 0 ? '−' : '', a = Math.abs(v);
@@ -29,7 +29,8 @@
   function inlawsOf(id) { return P().filter(function (p) { return p.rel === 'inlaw' && p.of === id; }); }
   function pn(p) { return p ? p.name || RN[p.rel] : ''; }
   function dec() { return personOf(S().decedent) || P()[0]; }
-  function aOk(a) { return +a.value > 0 && (a.owners || []).length > 0; }
+  function isIR(a) { return !!a && (a.kind === 'ins' || a.kind === 'ret'); }   
+  function aOk(a) { return +a.value > 0 && (isIR(a) || (a.owners || []).length > 0); }
   function isMinor(p) { return p.rel !== 'corp' && p.age !== '' && p.age != null && +p.age < 19; }
   
   function roleOf(p) { var d = dec(); if (!p) return ''; if (p.id === d.id) return '피상속인'; if (p.rel === 'corp') return '가족법인';
@@ -77,10 +78,10 @@
   function evenSplit(list) { return SH().even(list); }
   function toggleIn(arr, who, corp) { return SH().toggle(arr, who, corp); }
   function addAsset(kind) { var s = S(), same = s.assets.filter(function (a) { return a.kind === kind; }).length;
-    var a = { id: uid('a'), kind: kind, name: KN[kind] + (same ? ' ' + (same + 1) : ''), value: '', owners: [{ who: s.decedent || 'me', pct: 100 }] }; s.assets.push(a); return a; }
+    var a = { id: uid('a'), kind: kind, name: KN[kind] + (same ? ' ' + (same + 1) : ''), value: '', owners: kind === 'ins' || kind === 'ret' ? [] : [{ who: s.decedent || 'me', pct: 100 }] }; s.assets.push(a); return a; }
   function rmAsset(aid) { var s = S(); s.assets = s.assets.filter(function (a) { return a.id !== aid; });
     (s.plans || []).forEach(function (pl) { pl.sents.forEach(function (x) { x.items = (x.items || []).filter(function (t) { return t.asset !== aid; }); }); pl.sents = pl.sents.filter(function (x) { return x.items.length || x.verb === 'buy'; }); }); }
-  function parseEok(v) { v = String(v == null ? '' : v).replace(/[,\s억]/g, ''); if (v === '') return ''; var n = parseFloat(v); return isFinite(n) && n > 0 ? Math.round(n * EOK) : ''; }
+  function parseEok(v) { v = String(v == null ? '' : v).replace(/[０-９．，]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[,\s억]/g, ''); if (v === '') return ''; var n = parseFloat(v); return isFinite(n) && n > 0 ? Math.round(n * EOK) : ''; }
 
   
   var SKIP = false, RENDER = null, LIGHT = null, root = null, pend = false;
@@ -109,7 +110,8 @@
     if (a === 'addGrand') addPerson('grand', id);
     if (a === 'rmGrand') { var G = grandsOf(id); if (G.length) rmPerson(G[G.length - 1].id); }
     if (a === 'add') { q = addPerson(v); if (v === 'other') MOPEN = q.id; }
-    if (a === 'rm') { rmPerson(id); if (MOPEN === id) closeModal(); }
+    var und = false;   
+    if (a === 'rm') { if (p && UI().undo) { var dep = p.rel === 'child' ? inlawsOf(p.id).length + grandsOf(p.id).length : 0; UI().undo.keep(pn(p) + (dep ? '와 그 배우자·손주 ' + dep + '명을' : '') + ' 뺐어요', true); und = true; } rmPerson(id); if (MOPEN === id) closeModal(); }
     if (a === 'res' && p) p.res = v === 'y';
     if (a === 'alive' && p) p.alive = v === 'y';
     if (a === 'of' && p) p.of = v;
@@ -120,10 +122,11 @@
     if (a === 'recv' && p) toggleRecv(id);
     if (a === 'recvLink') RV().link();
     if (a === 'addA') addAsset(v);
-    if (a === 'rmA') rmAsset(id);
-    if (a === 'own' && as) { as.owners = toggleIn(as.owners, v); if (!as.owners.length) as.owners = [{ who: v, pct: 100 }]; }
+    if (a === 'rmA') { if (as && UI().undo) { UI().undo.keep((as.name || '재산') + ' 뺐어요', true); und = true; } rmAsset(id); }
+    if (a === 'live' && as && UI().house) UI().house.set(id, v === 'y');
+    if (a === 'own' && as) { as.owners = toggleIn(as.owners, v); if (!as.owners.length && !isIR(as)) as.owners = [{ who: v, pct: 100 }]; }
     if (a === 'stepKids') { var n = +v; while (kids().length < n) addPerson('child', 'both'); while (kids().length > n) rmPerson(kids()[kids().length - 1].id); }
-    refresh(); }
+    refresh(); if (und) UI().undo.show(); }
   function onField(e) { var el = e.target, f = el.getAttribute && el.getAttribute('data-sf'); if (!f) return; var id = el.getAttribute('data-id'), p = personOf(id), as = astOf(id);
     if (f === 'fundDef') { if (e.type !== 'change') return; S().fundDef = !!el.checked; refresh(); setTimeout(schedule, 0); return; }
     if (f === 'hh' && p) { if (e.type !== 'change') return; p.hh = !!el.checked; refresh(); setTimeout(schedule, 0); return; }
@@ -134,6 +137,7 @@
     if ((f === 'fund' || f === 'fundY' || f === 'inc') && p) { var fv = String(el.value).replace(/[,\s억]/g, ''); p[f] = fv === '' ? '' : isFinite(parseFloat(fv)) ? Math.max(0, Math.round(parseFloat(fv) * EOK)) : ''; el.classList.toggle('auto', p[f] === ''); }
     if (f === 'age' && p) { p.age = el.value === '' ? '' : Math.max(0, Math.min(120, Math.round(+el.value))); p.ageSet = true; }
     if (f === 'name' && p) { p.name = el.value || RN[p.rel]; p.nameSet = true; }
+    if (f === 'payPct' && as) { if (e.type !== 'change') return; var pp0 = parseFloat(el.value); as.payPct = isFinite(pp0) ? Math.min(100, Math.max(0, pp0)) : ''; refresh(); setTimeout(schedule, 0); return; }   
     if (f === 'val' && as) { as.value = parseEok(el.value); el.classList.toggle('no', !(+as.value > 0)); }
     if (f === 'share' && el.getAttribute('data-kind') === 'recv') { if (e.type !== 'change') return; RV().pct(el.getAttribute('data-who'), el.value); refresh(); setTimeout(schedule, 0); return; }
     if (f === 'share') { if (e.type !== 'change') return; var kd = el.getAttribute('data-kind'), arr = kd === 'hold' ? (p || {}).holders : (as || {}).owners; if (arr) SH().set(arr, el.getAttribute('data-who'), el.value, kd + id); if (kd === 'hold' && Array.isArray(S().recv)) RV().link(); refresh(); setTimeout(schedule, 0); return; }
@@ -190,13 +194,25 @@
   function corpAsm() { return '<div class="s-asmx">가정 : 1만 주, 주당 5천 원(자본금 5천만 원) · 똑같이 주수로 나누고 자투리 주식 = 가장 나이 많은 주주</div>'; }
   function holdChips(c) { var s = S(); return FS(P().filter(function (q) { return q.rel !== 'corp' && q.id !== s.decedent && q.alive !== false; })).map(function (q) { var o = (c.holders || []).filter(function (x) { return x.who === q.id; })[0];
       return '<button type="button" class="s-tg who' + ((c.holders || []).length ? '' : ' miss') + '" data-sa="hold" data-id="' + esc(c.id) + '" data-v="' + esc(q.id) + '" aria-pressed="' + !!o + '">' + esc(pn(q)) + '</button>'; }).join(''); }
-  function kindSub(a) { var re = a.kind === 'house' || a.kind === 'officetel' || a.kind === 'bldg' || a.kind === 'land';   
+  function kindSub(a) { if (isIR(a)) return a.kind === 'ins' ? '상속재산 = 보험금 × 피상속인이 낸 보험료 비율 ' + (a.payPct === '' || a.payPct == null ? 100 : +a.payPct) + '% · 금융재산' : '세금 뺀 금액 · 상속재산(금융재산 아님)';
+    var re = a.kind === 'house' || a.kind === 'officetel' || a.kind === 'bldg' || a.kind === 'land';   
     return KN[a.kind] + (re ? ' · ' + (a.metro === true ? '대도시' : a.metro === false ? '대도시 아님' : '대도시 모름(대도시로 봄)') + (a.kind === 'house' ? (a.adj ? ' · 조정대상지역' : ' · 비조정') : '') : '') + ' · 추가 기입(공시가격, 대출' + (a.kind === 'stock' ? ', 주식 평가, 가업' : a.kind === 'corp' ? ', 가업' : a.kind === 'house' ? ', 동거주택' : '') + ')'; }
-  function astRow(a) { var ok = +a.value > 0;
+  
+  function liveRow(a) { var H = UI().house; if (!H || !H.on() || !H.is(a) || !(+a.value > 0)) return ''; var l = H.live(a), bt = function (v, lab) { return '<button type="button" class="s-tg" data-sa="live" data-id="' + esc(a.id) + '" data-v="' + v + '" aria-pressed="' + (l != null && l === (v === 'y')) + '">' + lab + '</button>'; };
+    return '<div class="s-own s-lv"><span class="ol">쓰임</span>' + bt('y', '거주') + bt('n', '임대') + '<small class="s-lvt" data-livet="' + esc(a.id) + '">' + esc(H.txt(a)) + '</small></div>'; }
+  function irRow(a) { var ok = +a.value > 0, d = S().decedent, ch = FS(P().filter(function (q) { return q.alive !== false && q.rel !== 'corp' && q.id !== d; })).map(function (q) { var o = (a.owners || []).some(function (x) { return x.who === q.id; });
+      return '<button type="button" class="s-tg who" data-sa="own" data-id="' + esc(a.id) + '" data-v="' + esc(q.id) + '" aria-pressed="' + o + '">' + esc(pn(q)) + '</button>'; }).join('');
+    return '<div class="s-ast" data-aid="' + esc(a.id) + '"><div class="s-ah"><span class="s-an"><b>' + esc(a.name || KN[a.kind]) + '</b><small>' + esc(kindSub(a)) + '</small></span>' +
+      '<label class="s-val"><input type="text" inputmode="decimal" class="' + (ok ? '' : 'no') + '" data-sf="val" data-id="' + esc(a.id) + '" value="' + esc(eokIn(a.value)) + '" placeholder="금액" aria-label="' + esc(a.name) + ' 금액(억)"><b>억</b></label>' +
+      '<button type="button" class="s-x" data-sa="rmA" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name) + ' 빼기">−</button></div>' +
+      '<div class="s-own"><span class="ol">받는 사람</span>' + ch + '</div>' + ((a.owners || []).length ? shareRow(a.owners, a.id, 'own') : '<div class="s-shl"><span class="s-sh">빈칸 = 법정상속분대로</span></div>') +
+      (a.kind === 'ins' ? '<div class="s-own"><label class="s-sh">피상속인이 낸 보험료 비율 <input type="number" inputmode="decimal" min="0" max="100" step="1" data-sf="payPct" data-id="' + esc(a.id) + '" value="' + esc(a.payPct === '' || a.payPct == null ? '' : +a.payPct) + '" placeholder="100" aria-label="피상속인이 낸 보험료 비율(%)">%</label></div>' : '') +
+      (ok ? '' : '<div class="s-warn" style="margin-top:6px">금액을 넣어 주세요 — 넣기 전엔 계산에서 뺌</div>') + '</div>'; }
+  function astRow(a) { if (isIR(a)) return irRow(a); var ok = +a.value > 0;
     return '<div class="s-ast" data-aid="' + esc(a.id) + '"><div class="s-ah"><button type="button" class="s-an" data-act="sh" data-v="asset:' + esc(a.id) + '"><b>' + esc(a.name || KN[a.kind]) + '</b><small>' + esc(kindSub(a)) + '</small></button>' +
       '<label class="s-val"><input type="text" inputmode="decimal" class="' + (ok ? '' : 'no') + '" data-sf="val" data-id="' + esc(a.id) + '" value="' + esc(eokIn(a.value)) + '" placeholder="시가" aria-label="' + esc(a.name) + ' 시가(억)"' + (a.sv && a.sv.on ? ' disabled title="주식 평가액 반영 중 · 추가 기입에서 고침"' : '') + '><b>억</b></label>' +
       '<button type="button" class="s-x" data-sa="rmA" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name) + ' 빼기">−</button></div>' +
-      '<div class="s-own"><span class="ol">명의</span>' + ownChips(a) + '</div>' + shareRow(a.owners, a.id, 'own') + (ok ? '' : '<div class="s-warn" style="margin-top:6px">시가를 넣어 주세요 — 넣기 전엔 계산에서 뺌</div>') + '</div>'; }
+      '<div class="s-own"><span class="ol">명의</span>' + ownChips(a) + '</div>' + shareRow(a.owners, a.id, 'own') + liveRow(a) + (ok ? '' : '<div class="s-warn" style="margin-top:6px">시가를 넣어 주세요 — 넣기 전엔 계산에서 뺌</div>') + '</div>'; }
   function addAssetList(cls) { return '<div class="s-list ' + (cls || '') + '">' + KADD.map(function (k) { return '<button type="button" class="s-row" data-sa="addA" data-v="' + k[0] + '"><span><span class="pl">+</span><b>' + esc(k[1]) + '</b></span><span class="rt">' + esc(k[2]) + '</span></button>'; }).join('') + '</div>'; }
   
   function heirTxt() { var r = R(), H = r && r.heirs; if (!H) return '계산 중'; if (!H.list || !H.list.length) return '상속인 없음(민법 §1000)';
@@ -206,18 +222,19 @@
   
   function missing() { var s = S(), L = [];
     if (!s.assets.length) L.push('재산 — 피상속인 재산을 하나 이상 넣어 주세요');
-    s.assets.forEach(function (a) { if (!(+a.value > 0)) L.push((a.name || KN[a.kind]) + ' — 시가'); if (!(a.owners || []).length) L.push((a.name || KN[a.kind]) + ' — 명의'); });
+    s.assets.forEach(function (a) { if (!(+a.value > 0)) L.push((a.name || KN[a.kind]) + ' — 시가'); if (!(a.owners || []).length && !isIR(a)) L.push((a.name || KN[a.kind]) + ' — 명의'); });
     by('corp').forEach(function (c) { if (!(c.holders || []).length) L.push(pn(c) + ' — 주주'); });
     return L; }
   function leftBox() { var L = missing(); return L.length ? '<div class="s-left"><b>결과 전에 남은 칸 ' + L.length + '개</b><ul>' + L.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '<div class="s-left ok">남은 칸 없음 — 결과가 바로 계산됐어요</div>'; }
   
   function brief(opt) { opt = opt || {}; var s = S(), d = dec(), r = R(), h = '<ul class="s-brief">';
-    var dA = s.assets.filter(function (a) { return own(a, d.id); }), sp = d.rel === 'me' ? spouse() : d.rel === 'spouse' ? me() : null, sA = sp ? s.assets.filter(function (a) { return !own(a, d.id) && own(a, sp.id); }) : [], oA = s.assets.filter(function (a) { return dA.indexOf(a) < 0 && sA.indexOf(a) < 0; });
+    var irA = s.assets.filter(isIR), dA = s.assets.filter(function (a) { return !isIR(a) && own(a, d.id); }), sp = d.rel === 'me' ? spouse() : d.rel === 'spouse' ? me() : null, sA = sp ? s.assets.filter(function (a) { return !own(a, d.id) && own(a, sp.id); }) : [], oA = s.assets.filter(function (a) { return !isIR(a) && dA.indexOf(a) < 0 && sA.indexOf(a) < 0; });
     var tot = dA.reduce(function (t, a) { return t + (+a.value || 0) * pctOf(a, d.id) / 100; }, 0);
     var at = function (a, id) { return esc(a.name || KN[a.kind]) + ' ' + (+a.value > 0 ? eok(a.value) : '<span class="miss">시가 ?</span>') + ((a.owners || []).length > 1 ? '(지분 ' + pctOf(a, id) + '%)' : ''); };
     h += '<li><span>피상속인</span><span><button type="button" class="lk2" data-act="sh" data-v="dec">' + esc(pn(d)) + '</button> ' + esc(ageTxt(d)) + (d.res === false ? ', 비거주자' : '') + ' — 상속개시 ' + (+s.years) + '년 뒤(가정)</span></li>';
     h += '<li><span>상속인·법정상속분</span><span>' + heirTxt() + '</span></li>';
     h += '<li><span>상속재산</span><span>' + (dA.length ? dA.map(function (a) { return at(a, d.id); }).join(', ') + ' — 피상속인 몫 계 <b>' + eok(tot) + '</b>' : '<span class="miss">피상속인 명의 재산 없음</span>') + '</span></li>';
+    if (irA.length) h += '<li><span>사망보험금·퇴직금</span><span>' + irA.map(function (a) { return esc(a.name || KN[a.kind]) + ' ' + (+a.value > 0 ? eok(a.value) : '<span class="miss">금액 ?</span>') + '(' + ((a.owners || []).length ? (a.owners || []).map(function (o) { return esc(pn(personOf(o.who))) + ' ' + o.pct + '%'; }).join(', ') : '법정상속분') + ')'; }).join(', ') + ' — 상속재산으로 봄</span></li>';
     if (sA.length) h += '<li><span>' + esc(pn(sp)) + ' 명의</span><span>' + sA.map(function (a) { return at(a, sp.id); }).join(', ') + ' — 2차 상속 때 봄</span></li>';
     if (oA.length) h += '<li><span>그 밖 명의</span><span>' + oA.map(function (a) { return esc(a.name || KN[a.kind]) + ' ' + (+a.value > 0 ? eok(a.value) : '?') + '(' + (a.owners || []).map(function (o) { return esc(pn(personOf(o.who))) + ' ' + o.pct + '%'; }).join(', ') + ')'; }).join(', ') + ' — 상속재산 아님</span></li>';
     var PS = s.past || [];
@@ -286,8 +303,8 @@
     var h = '<div class="s-h">자금출처 <small>가진 돈, 연 소득(억) · 비우면 가정 값</small></div>', SD = (F.sal || 1.5e8);
     h += '<label class="fsw"><input type="checkbox" data-sf="fundDef"' + (on ? ' checked' : '') + '> 빈칸 = 기본값(가정)으로 계산 — 자녀·자녀 배우자 2억 + 연 소득 1억, 손주 1억, 가족법인 0, 부모 = 현금·예금 재산</label>';
     h += '<label class="fsw"><input type="checkbox" data-sf="salNet"' + (s.salNet !== false ? ' checked' : '') + '> 연 소득(급여) 세후로 쌓기 — 끄면 세전 그대로</label>';
-    var LP = F.live ? F.live() : 50; h += '<label class="fsw"><span style="white-space:nowrap">생활비</span> <input type="number" inputmode="numeric" min="0" max="100" step="5" class="s-in num" style="width:72px" data-sf="livePct" value="' + esc(LP) + '" aria-label="생활비 비율">% <small>세후 소득 중 쓰는 몫 · 나머지 ' + (100 - LP) + '%가 해마다 자금출처에 쌓임</small></label>';
-    var SG = F.salG ? F.salG() : 3; h += '<label class="fsw"><span style="white-space:nowrap">급여 오름</span> <input type="number" inputmode="decimal" min="0" max="30" step="0.5" class="s-in num" style="width:72px" data-sf="salG" value="' + esc(SG) + '" aria-label="급여 오름률">% <small>연 소득(급여)이 해마다 오르는 비율 · 가정</small></label>';
+    var LP = F.live ? F.live() : 50; h += '<label class="fsw"><span style="white-space:nowrap">생활비</span> <input type="number" inputmode="numeric" min="0" max="100" step="5" class="s-in num" style="width:72px" data-sf="livePct" value="' + esc(LP) + '" aria-label="생활비 비율">% <small>세후 급여 중 쓰는 몫 · 임대료와 이자는 세금만 빼고 전부 쌓임</small></label>';
+    
     if (L.length) h += '<div class="fr fh" aria-hidden="true"><span></span><small>가진 돈</small><small>연 소득</small></div>';
     L.forEach(function (p) { var f = F.of(p), co = p.rel === 'corp', par = f.par;
       var sub = co ? '가진 현금' : par ? '현금·예금 재산 ' + eok(F.cash(p)) + (p.fund !== '' && p.fund != null ? ' · 덮어씀' : ' · 자동') : RN[p.rel] + (p.rel === 'grand' && personOf(p.of) ? ' · ' + pn(personOf(p.of)) + '의 자녀' : p.rel === 'inlaw' && personOf(p.of) ? ' · ' + pn(personOf(p.of)) + '의 배우자' : '');
@@ -305,7 +322,7 @@
       h += '</div>'; });
     if (!L.length) h += '<div class="s-note">받을 사람을 체크하면 여기에 나와요</div>';
     if (rest || s.fundAll) h += '<button type="button" class="s-more fmore" data-fundall="1" aria-expanded="' + !!s.fundAll + '">' + (s.fundAll ? '해당되는 사람만 보기' : '그 밖 ' + rest + '명 보기') + '</button>';
-    return h + '<div class="s-note">연 소득 = 급여로 보고 임대료·이자와 합쳐 종합과세(근로소득공제 뒤) · 해마다 자금출처 += 세후 소득(급여 + 임대료 + 이자) − 생활비 · 자녀가 살 돈보다 값이 크면 엔진이 매매·저가양도·현물출자 양도 몫을 줄임(상증법 §45 증여 추정)</div>'; }
+    return h + '<div class="s-note">연 소득 = 급여로 보고 임대료·이자와 합쳐 종합과세(근로소득공제 뒤) · 해마다 자금출처 += 세후 급여 − 생활비 + 세후 임대료·이자 − 보유세 · 자녀가 살 돈보다 값이 크면 매매·저가양도·현물출자 양도 몫을 자동으로 줄임(상증법 §45 증여 추정)</div>'; }
   document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-fundall]'); if (!b) return; S().fundAll = !S().fundAll; var fu = document.getElementById('aFund'); if (fu) fu.innerHTML = fundCard(); });
   function render() { if (RV().sync) RV().sync(); document.getElementById('aFam').innerHTML = fam(); document.getElementById('aAst').innerHTML = ast(); var fu = document.getElementById('aFund'); if (fu) fu.innerHTML = fundCard(); light(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { X.boot({ render: render, light: light, root: 'sian' }); }); else X.boot({ render: render, light: light, root: 'sian' });

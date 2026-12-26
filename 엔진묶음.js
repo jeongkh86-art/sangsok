@@ -1127,6 +1127,9 @@ var DEEP = (function () {
     else if (has(o.age) && LIF) { ex = LIF.exp(sex, +o.age, d1); if (!ex) return { ok: false, reason: '기대여명을 못 찾음' }; Y = Math.floor(ex.years + 1e-9); yrSrc = ex.label + ' ' + sex + ' ' + ex.age + '세 기대여명 ' + (Math.round(ex.years * 10) / 10) + '년 → 소수 버림'; }
     else return { ok: false, reason: '배우자 나이(또는 2차까지 햇수)를 넣어야 계산해요' };
     var g = has(o.grow) ? +o.grow : 0, own = Math.max(0, num(o.own)), d2 = addY(d1, Y), gf = Math.pow(1 + g / 100, Y);
+    
+    var gO = has(o.growOwn) ? +o.growOwn : g, gfO = Math.pow(1 + gO / 100, Y), K2 = has(o.kids2) ? Math.max(0, Math.round(+o.kids2)) : K;
+    if (has(o.kids2) && !(K2 > 0)) return { ok: false, reason: '2차 상속인이 배우자 쪽 가족(부모·형제 등)이라 계산 안 함' };
     var mode = o.pay === 'spouse' ? 'spouse' : 'share';
     var b0 = T.inherit(Object.assign(clone(in1), { spouseActual: undefined }));
     var net = Math.max(0, b0.grossEstate - b0.debts), legal = Math.floor(b0.spouseLimitBase * b0.spouseShareRate + 1e-6);
@@ -1142,10 +1145,10 @@ var DEEP = (function () {
       var tb = r1.taxBase, pb = r1.priorGiftTaxBase, tx = r1.taxableEstate - r1.priorGifts, spPB = Math.max(0, num(in1.spousePriorBase)), nhB = in1.priorNonHeir ? Math.max(0, num(in1.priorNonHeir.base)) : 0;
       var spB = tx > 0 ? Math.max(0, tb - pb) * Math.min(1, amt / tx) + spPB : 0, den = tb - nhB, ratio = den > 0 ? Math.min(1, spB / den) : 0;
       var sp1 = md === 'spouse' ? Math.min(p1, amt) : fl(p1 * ratio);
-      var keep = Math.max(0, amt - sp1), est2 = fl(keep * gf) + fl(own * gf);
-      var in2 = { estate: est2, spouse: false, kids: K, minorYears: minorY2, date: d2 };
+      var keep = Math.max(0, amt - sp1), est2 = fl(keep * gf) + fl(own * gfO);
+      var in2 = { estate: est2, spouse: false, kids: K2, minorYears: minorY2, date: d2 };
       if (P2) { in2.prior = P2.prior; in2.priorBase = P2.priorBase; in2.priorTax = P2.priorTax; }   
-      if (Y <= 10 && keep > 0 && r1.calculatedTax > 0) in2.reinherit = { years: Math.max(0, Y), prevTax: r1.calculatedTax, prevEstate: r1.grossEstate, reAmt: keep };   
+      if (Y <= 10 && keep > 0 && r1.calculatedTax > 0) in2.reinherit = { years: Math.max(0, Y), prevTax: r1.calculatedTax, prevEstate: r1.grossEstate, reAmt: o.reGross && net > 0 ? Math.max(0, fl(amt * r1.grossEstate / net) - sp1) : keep };      
       var r2 = T.inherit(in2), p2 = pay10(r2);
       return { pct: net > 0 ? amt / net * 100 : 0, amt: amt, spDed: r1.spouseDeduction, tax1: p1, spTax1: sp1, ratio1: ratio, est2: est2, tax2: p2, reCredit: r2.reinheritCredit || 0, reRate: r2.reinheritRate || 0, total: p1 + p2, r1: r1, r2: r2 };
     }
@@ -1186,7 +1189,8 @@ var DEEP = (function () {
     o = o || {}; var tax = Math.max(0, num(o.tax)), est = Math.max(0, num(o.estate)), ph = Math.max(0, num(o.priorHeir));
     var fin = Math.max(0, num(o.fin)), fd = Math.max(0, num(o.finDebt)), finNet = Math.max(0, fin - fd), lst = Math.max(0, num(o.listed));
     var re = Math.max(0, num(o.re)), sec = Math.max(0, num(o.sec)), unl = Math.min(sec, Math.max(0, num(o.unlisted))), home = Math.min(re, Math.max(0, num(o.home)));
-    var cash = finNet + lst, short = Math.max(0, tax - cash), notes = [];
+    
+    var extra = Math.max(0, num(o.extra)), cash = (o.cashNoDebt ? fin : finNet) + lst, short = Math.max(0, tax + extra - cash), notes = [];
     var inst = T.installment ? T.installment({ tax: tax, kind: 'inh', date: o.date, biz: !!o.biz, bizTax: num(o.bizTax) }) : null;
     var IR = T.R.inst, base = est + ph, rs = re + sec;
     var req = [
@@ -1203,15 +1207,16 @@ var DEEP = (function () {
     var ins = { kid: short, parent: null };
     if (short > 0 && o.in1) {
       var i0 = clone(o.in1), t0 = pay10(T.inherit(i0));
-      var gap = function (X) { var i2 = clone(o.in1); i2.estate = num(i2.estate) + X; i2.financial = num(i2.financial) + X; var t2 = pay10(T.inherit(i2)); return { ok: cash + X >= tax + (t2 - t0), add: t2 - t0 }; };
+      var gap = function (X) { var i2 = clone(o.in1); i2.estate = num(i2.estate) + X; i2.financial = num(i2.financial) + X; var t2 = pay10(T.inherit(i2)); return { ok: cash + X >= tax + extra + (t2 - t0), add: t2 - t0 }; };
       var lo = short, hi = short * 3 + 1e8, k = 0; while (!gap(hi).ok && k < 20) { hi *= 2; k++; }
       for (k = 0; k < 60 && hi - lo > 10000; k++) { var mid = Math.floor((lo + hi) / 2 / 10000) * 10000; if (mid <= lo) break; if (gap(mid).ok) hi = mid; else lo = mid; }
       hi = Math.ceil(hi / 10000) * 10000; ins.parent = hi; ins.parentAdd = gap(hi).add;
     }
-    if (short > 0) notes.push('모자란 돈 = 상속세 − (금융재산 − 금융채무) − 상장주식 · 부동산 팔아 내면 양도세, 급매 손실이 따로 생길 수 있음(이 계산 밖)');
+    if (short > 0 && (o.cashNoDebt || extra > 0)) notes.push('모자란 돈 = 상속세' + (extra > 0 ? ' + 상속 취득세 ' + eok(extra) : '') + ' − 현금·예금' + (o.cashNoDebt ? '' : '(금융채무 뺀)') + ' − 상장주식' + (o.cashNoDebt ? ' · 담보대출·보증금은 이어받는다고 봄(갚아야 하면 그만큼 더 모자람)' : '') + ' · 부동산 팔아 내면 양도세, 급매 손실이 따로 생길 수 있음(이 계산 밖)');
+    else if (short > 0) notes.push('모자란 돈 = 상속세 − (금융재산 − 금융채무) − 상장주식 · 부동산 팔아 내면 양도세, 급매 손실이 따로 생길 수 있음(이 계산 밖)');
     else notes.push('금융재산과 상장주식으로 상속세를 낼 수 있음');
     notes.push('종신보험 = 보험금 기준 필요액(보험료는 보험사 견적) · 자녀가 계약자, 수익자이고 보험료를 자녀 돈으로 내면 상속재산 아님 · 부모가 보험료를 내면 보험금도 상속재산(상증법 §8)');
-    return { tax: tax, cash: cash, fin: fin, finNet: finNet, listed: lst, short: short, inst: inst, mul: mul, ins: ins, notes: notes,
+    return { tax: tax, extra: extra, need: tax + extra, cash: cash, fin: fin, finNet: finNet, listed: lst, short: short, inst: inst, mul: mul, ins: ins, notes: notes,
       law: '상증법 §8 · §71 · §72 · §73 · 상증령 §73 · §74 · 국세기본법 시행규칙 §19의3(가산금 연 ' + Math.round(IR.rate * 1000) / 10 + '%)' };
   }
 
@@ -5893,7 +5898,7 @@ var JBSM = (function () {
       crBase = fl(exSum > 0 && sum > 0 ? afterPt * (sum - exSum) / sum : afterPt);
       
       crRaw = !FIX.e4 ? crBase * crRate : (ageR + tenure > .8 ? fl(crBase * .8) : fl(crBase * ageR) + fl(crBase * tenure));
-      crCap = year === 2027 ? 800 * MAN : year === 2028 ? 600 * MAN : null;
+      crCap = year === 2027 ? 800 * MAN : year >= 2028 ? 600 * MAN : null;   
       credit = crCap === null ? crRaw : Math.min(crRaw, crCap);
     }
     var jbs = afterPt - credit;
@@ -6028,6 +6033,33 @@ var ISV = (function () {
     
     
     storyNoGbr: false,
+    
+    storyJbs: false, storyBasis: false, storyAcqShare: false, storyIn10Eq: false, storyEdgeWarn: false, storyErHalf: false, storyRent1H: false, storyPastCap: false,
+    storyHoldCash: false,   
+    
+    storyNetOnce: false ,
+    storyDepFollow: false ,
+    storyFifo: false ,
+    storyPt27: false ,
+    storyJbsYr: false ,
+    storyJbsElect: false ,
+    storyErPrev: false ,
+    storyFundFlow: false , storyHRent: false, storyAcqName: false , storyYuryu: false , yuDesc: 0.5, yuAsc: 1 / 3, storyLowBest: false , storyLtv: 0 , houseJeonse: 0.5, houseDepShare: 0.5, houseConv: 0.0525, houseOneLim: 1200000000, houseDepFree: 300000000, houseDep2Lim: 1200000000, houseDepRate: 0.6, houseDepInt: 0.031, houseSepLim: 20000000, houseSepExp: 0.5, houseSepDed: 2000000, houseSepOth: 20000000, houseSepRate: 0.14,
+    storyFamNet: false ,
+    storyTaxFlow: false ,
+    storyFundInt: false ,
+    storyDebtInt: false ,
+    storyFamLtv: false ,
+    storyLtvImp: false ,
+    storyAllocCut: false ,
+    storyYr0: false ,
+    storyGiftPay: false ,
+    storyNetWarn: false ,
+    storyLateSkip: false ,
+    storyJbsReal: false ,
+    storyNowNoFlow: false ,
+    storyCashShort: false ,
+    storyInsRet: false ,
     storyInc: false, incRent: 0.03, incSal: 150000000, incBasic: 1500000, incFinLim: 20000000, incFinRate: 0.14,
     incWage: [[5000000, 0.70, 0], [15000000, 0.40, 3500000], [45000000, 0.15, 7500000], [100000000, 0.05, 12000000], [Infinity, 0.02, 14750000]], incWageCap: 20000000,   
     deferY: 5, deferOver: 0.5,                               
@@ -7043,7 +7075,8 @@ var ISV = (function () {
     function isRE(a) { return a.kind === 'house' || a.kind === 'officetel' || a.kind === 'bldg' || a.kind === 'land'; }
     function isHouse(a) { return a.kind === 'house' || (a.kind === 'officetel' && !!a.homeUse); }
     function isFinA(a) { return a.kind === 'cash' || a.kind === 'listed'; }
-    function gOf(M, a) { return isRE(a) ? M.gProp : M.gOther; }
+    function gOf(M, a) { return isRE(a) ? M.gProp : a.kind === 'cash' ? gCashOf(M) : a.kind === 'listed' && M.gList != null ? M.gList : (M.gStk != null ? M.gStk : M.gOther); }   
+    function gCashOf(M) { return M.gCash != null ? M.gCash : M.gOther; }
     function dAt(M, t) { return t > 0 ? addY(M.date, t) : M.date; }
 
     function norm(M0) {
@@ -7051,11 +7084,13 @@ var ISV = (function () {
       function dflt(o, k, v, msg) { if (!has(o[k])) { o[k] = v; if (msg) D.push(msg); } }
       dflt(M, 'date', today());
       dflt(M, 'years', 20, '상속 시점 = 20년 + 1일 뒤');
-      M.years = Math.max(1, Math.min(40, Math.round(+M.years) || 20));
+      M.years = Math.max(1, Math.min(40, R.storyYr0 ? (isFinite(Math.round(+M.years)) ? Math.round(+M.years) : 20) : (Math.round(+M.years) || 20)));
       M.plus1 = !(M.plus1 === false || M.plus1 === 'false' || M.plus1 === 0);
       dflt(M, 'gProp', 3, '부동산 상승률 연 3%'); dflt(M, 'gOther', 3, '그 밖 재산(현금·주식) 상승률 연 3%');
       M.gProp = +M.gProp || 0; M.gOther = +M.gOther || 0;
-      if (R.storyLoan) { if (has(M.loanRate) && isFinite(+M.loanRate)) M.loanRate = Math.max(0, +M.loanRate); else { M.loanRate = 4; D.push('대출 이자율 연 4%(이자만 냄 · 원금 = 상속 때 채무)'); } }
+      
+      M.gCash = has(M.gCash) && isFinite(+M.gCash) ? +M.gCash : M.gOther; M.gStk = has(M.gStk) && isFinite(+M.gStk) ? +M.gStk : M.gOther; M.gList = has(M.gList) && isFinite(+M.gList) ? +M.gList : M.gStk; M.gRent = has(M.gRentPct) && isFinite(+M.gRentPct) ? +M.gRentPct : M.gProp;
+      if (R.storyLoan) { if (has(M.loanRate) && isFinite(+M.loanRate)) M.loanRate = Math.max(0, +M.loanRate); else { M.loanRate = 4; D.push(R.storyDebtInt ? '대출(원래 있던 것 + 새로 낸 것) 이자율 연 4% · 이자만 냄(원금 = 상속 때 채무 · 보증금은 이자 없음)' : '대출 이자율 연 4%(이자만 냄 · 원금 = 상속 때 채무)'); } }
       dflt(M, 'landPct', 70, '상가·건물 시가표준액 중 토지 몫 70%(보유세 계산용)'); M.landR = Math.min(100, Math.max(0, +M.landPct || 0)) / 100;
       var P = (Array.isArray(M.people) ? M.people : []).filter(function (p) { return p && RN[p.rel]; }).map(function (p, i) {
         var q = { id: String(p.id || ('p' + i)), rel: p.rel, name: String(p.name || RN[p.rel]), age: has(p.age) && isFinite(+p.age) ? Math.max(0, Math.floor(+p.age)) : null,
@@ -7063,6 +7098,7 @@ var ISV = (function () {
           hi: ['region', 'work', 'dep'].indexOf(p.hi) >= 0 ? p.hi : (p.rel === 'me' || p.rel === 'spouse' ? 'region' : 'work'), hiSet: ['region', 'work', 'dep'].indexOf(p.hi) >= 0, inc: Math.max(0, nz(p.inc)), fund: has(p.fund) && isFinite(+p.fund) ? Math.max(0, +p.fund) : null };
         if (R.storyRep && !q.alive && /^\d{4}-\d{2}-\d{2}$/.test(p.died || '')) q.died = p.died;
         if (R.storyFundY && has(p.fundY) && isFinite(+p.fundY)) q.fundY = Math.max(0, +p.fundY);
+        if (has(p.incFrom) && +p.incFrom > 0) q.incFrom = +p.incFrom;
         if (R.storyInc) q.incSet = has(p.inc) && isFinite(+p.inc);      
         if (R.storyHH && has(p.hh)) q.hh = !!p.hh && p.hh !== 'n';
         if (R.storyHHY && p.rel === 'parent' && has(p.hgY) && isFinite(+p.hgY) && +p.hgY > 1900) q.hgY = Math.floor(+p.hgY);         
@@ -7091,9 +7127,16 @@ var ISV = (function () {
       if (R.storyInc) { var dP = ids[M.decedent]; if (dP && !dP.incSet) { dP.inc = R.incSal; dP.incDef = true; D.push(dP.name + ' 연 급여 모름 → ' + eok(R.incSal) + '(가정 · 해마다 · 근로소득공제 §47① 뒤 임대·이자와 종합과세)'); }
         M.salNet = !(M.salNet === false || M.salNet === 'false' || M.salNet === 0);
         
-        M.liveR = has(M.livePct) && isFinite(+M.livePct) ? Math.min(100, Math.max(0, +M.livePct)) / 100 : 0; var lvT = M.liveR > 0 ? '생활비 = 그 세후 소득의 ' + Math.round(M.liveR * 100) + '% 뺌(가정)' : '생활비 안 뺌(가정)';
+        M.liveR = has(M.livePct) && isFinite(+M.livePct) ? Math.min(100, Math.max(0, +M.livePct)) / 100 : 0; var lvT = M.liveR > 0 ? '생활비 = 세후 급여의 ' + Math.round(M.liveR * 100) + '% 뺌(가정 · 임대료·이자는 세금만 빼고 전부 쌓음)' : '생활비 안 뺌(가정)';
         M.salG = has(M.salGPct) && isFinite(+M.salGPct) ? Math.min(30, Math.max(0, +M.salGPct)) : 0; if (M.salG > 0) D.push('연 소득(급여) = 해마다 ' + M.salG + '% 오름(가정)');
-        if (M.salNet) D.push('해마다 자금출처 = 급여 + 임대료 + 이자 − 그 소득세·지방소득세(세후) · ' + lvT); else D.push('해마다 자금출처 = 급여 그대로(세전 · 소득세 안 뺌) + 임대료 + 이자 − 임대·이자 세금 · ' + lvT); }
+        if (M.salNet) D.push('해마다 자금출처 = 급여 + 임대료 + 이자 − 그 소득세·지방소득세(세후) · ' + lvT); else D.push('해마다 자금출처 = 급여 그대로(세전 · 소득세 안 뺌) + 임대료 + 이자 − 임대·이자 세금 · ' + lvT);
+        if (R.storyHoldCash) D.push('해마다 보유세(재산세·종부세) = 낸 사람 현금과 자금출처에서 뺌(상속재산에 반영)'); if (R.storyHoldCash && R.storyEdgeWarn) D.push('보유세 등으로 현금이 모자라면 모자란 만큼 빚으로 봄(예금 이자율로 불어나 상속재산에서 빠짐)'); }   
+      if (R.storyFundInt && M.gCash > 0 && P.some(function (p) { return p.fund > 0 && ['me', 'spouse', 'parent', 'corp'].indexOf(p.rel) < 0; })) D.push('자녀 본인 돈(가진 돈)에도 예금 이자(연 ' + M.gCash + '%)가 붙고 그 이자소득세가 세금 합에 들어감(모든 안 같음)');
+      if (R.storyJbs) D.push('종부세 1세대 1주택 세액공제 = 가진 사람 나이(60세부터 20~40%) + 보유 기간(2026년 · 5년부터 20~50%) 또는 거주 기간(2027년 = 큰 쪽, 2028년부터 거주만) · 합 80%, 2027년 800만원·2028년부터 600만원 한도 · 부부 공동명의 1주택 = 각자 과세와 1주택자 신청(§10의2) 중 적은 쪽');
+      if (R.storyYuryu) D.push('유류분 추정 = 받는 몫은 특별수익을 고려한 구체적 상속분(민법 §1008 · 대법원 2017다235791) · 금전(현금·예금) 증여와 이미 한 증여는 물가 칸으로 상속개시 때 값 환산(대법원 2019다222867 · 이미 한 증여는 재산 종류를 몰라 금전으로 봄) · 부담부증여 = 상속개시 때 시가 − 떠안은 채무 · 담보 대출·보증금이 붙은 재산을 지정받으면 그 채무는 그 사람 몫(대법원 2017다265884)');
+      if (R.storyIn10Eq) D.push('몇 년 뒤 사건 = 그 해 + 1일 뒤로 봄(10년 합산·이월과세가 끊기는 쪽) · 날짜를 넣은 이미 한 증여는 날짜대로(딱 10년 전 같은 날 = 합산)');
+      if (R.storyBasis) D.push('받은 사람이 다시 팔 때 취득가액 = 매매로 산 것은 낸 값(+ 저가 양수 증여재산가액), 증여받은 것은 받은 날 값 · 배우자·직계존비속에게 받고 10년(주식 1년) 안에 팔면 준 사람 취득가액·취득일 + 증여세 필요경비(이월과세 · 세금이 더 적어지면 적용 안 함) · 받거나 산 사람의 거주 연수 = 0으로 봄');
+      if (R.storyErHalf || R.storyRent1H) D.push('임대소득 = 장부 없이 경비율로 추계 · 임대 수입 연 7,500만원 이상이면 복식부기의무자로 보아 기준경비율의 절반만 경비(' + (R.storyErPrev ? '직전 해 수입으로 판정 · 첫 해는 올해 수입을 직전 해로 봄 · 새로 임대를 시작한 해 = 단순경비율(소득령 §143④, §208⑤)' : '그 해 수입으로 판정 · 실제는 직전 해 수입, 시작한 해 제외') + ' · 무기장가산세는 안 봄) · 부부 합쳐 주택 1채(기준시가 12억 이하)의 주택 임대료 = 비과세');
       var A0 = Array.isArray(M.assets) ? M.assets : [];
       function normA(a, i) {
         var q = { id: String(a.id || ('a' + i)), kind: a.kind, name: String(a.name || KN[a.kind]), value: Math.round(nz(a.value)) };
@@ -7101,6 +7144,7 @@ var ISV = (function () {
         if (isRE(q)) {
           if (has(a.std) && nz(a.std) > 0) q.std = Math.round(nz(a.std)); else { q.std = q.value; D.push(q.name + ' 공시가격(시가표준액) 모름 → 시가(취득세·보유세가 많은 쪽)'); }
           q.adj = !!a.adj; q.big85 = !!a.big85; q.homeUse = !!a.homeUse; q.hRes = Math.max(0, +a.hRes || 0);
+          if (R.storyHRent) { q.liveSet = a.live === true || a.live === false || a.live === 'y' || a.live === 'n'; q.live = a.live === true || a.live === 'y'; q._depSet = has(a.deposit); q._rentSet = has(a.rent) && isFinite(+a.rent); }   
         }
         if (q.kind !== 'cash' && q.kind !== 'listed') {
           if (has(a.acq)) q.acq = Math.max(0, Math.round(nz(a.acq))); else { q.acq = 0; D.push(q.name + ' 산 값(취득가액) 모름 → 0원(정본 필요 · 양도세가 많은 쪽)'); }
@@ -7123,10 +7167,44 @@ var ISV = (function () {
         q.owners = ow; return q;
       }
       M.assets = A0.filter(function (a) { return a && KN[a.kind] && nz(a.value) > 0; }).map(normA);
+      
+      M.insRet = !R.storyInsRet ? [] : A0.filter(function (a) { return a && (a.kind === 'ins' || a.kind === 'ret') && nz(a.value) > 0; }).map(function (a, i) {
+        var q = { id: '@ir_' + String(a.id || ('ir' + i)), kind: a.kind, name: String(a.name || (a.kind === 'ins' ? '사망보험금' : '퇴직금')), value: Math.round(nz(a.value)) };
+        q.payPct = a.kind === 'ins' ? (has(a.payPct) && isFinite(+a.payPct) ? Math.min(100, Math.max(0, +a.payPct)) : 100) : 100;
+        var to = (Array.isArray(a.owners) ? a.owners : []).map(function (o) { return { who: String(o && o.who || ''), pct: Math.max(0, +(o && o.pct) || 0) }; }).filter(function (o) { return ids[o.who] && o.who !== M.decedent && ids[o.who].rel !== 'corp' && o.pct > 0; });
+        var ts = to.reduce(function (x, o) { return x + o.pct; }, 0); if (ts > 0) to.forEach(function (o) { o.pct = o.pct * 100 / ts; });
+        q.to = to.length ? to : null;
+        if (a.kind === 'ins' && !has(a.payPct)) D.push(q.name + ' 보험료 낸 사람 모름 → 피상속인이 전부 냄(전액 상속재산 · 세금 많은 쪽 · 상증법 §8②)');
+        if (!q.to) D.push(q.name + ' 받는 사람 빈칸 → 법정상속분대로 받음(가정)');
+        return q; });
+      if (M.insRet.length) { D.push('사망보험금·퇴직금 = 넣은 금액을 상속 때 받음(오름 없음) · 보험료는 따로 안 봄(이미 낸 것으로)'); if (M.insRet.some(function (q) { return q.kind === 'ret'; })) D.push('퇴직금 = 세금(퇴직소득세) 뺀 금액을 넣음 · 금융재산공제에 안 넣음(금융회사 퇴직연금 계좌로 받으면 확인 필요)'); }
+      if (R.storyJbs && !R.storyHRent) { var noRes = M.assets.filter(function (a) { return isHouse(a) && !(a.hRes > 0); }).map(function (a) { return a.name; }); if (noRes.length) D.push(noRes.join(', ') + ' 거주 연수 없음 → 살지 않는 집으로 봄(종부세 2027년부터 1주택 공제 12억, 거주 기간 세액공제 없음, 여러 채면 공제 4억 쪽 · 세금 많은 쪽 · 사는 집이면 「산 사람 거주」 연수를 넣으면 14억·거주 공제)'); }
+      
+      var hrG = {}, hrGrp = function (w) { var p = ids[w]; if (!p || p.rel === 'corp') return null; if (p.id === me.id || (sp && p.id === sp.id)) return '@me';
+          var hhK = function (c) { return !!(R.storyHH && M.hhOn && c && c.hh === true); };
+          if (p.rel === 'child' || p.rel === 'parent') return hhK(p) ? '@me' : p.id;
+          if (p.rel === 'inlaw' && p.of && ids[p.of]) return hhK(ids[p.of]) ? '@me' : p.of;
+          if (p.rel === 'grand' && p.of && ids[p.of] && p.hh !== false) return hhK(ids[p.of]) ? '@me' : p.of;
+          return p.id; },
+        hrTop = function (q) { var o = (q.owners || []).slice().sort(function (x, y) { return y.pct - x.pct; })[0]; return o ? hrGrp(o.who) : null; },
+        hrApply = function (q, isBuy) { if (!isHouse(q)) return;
+          if (q.live) { if (!(q.hRes > 0)) { q.hRes = isBuy ? 0 : yrs(q.acqDate, M.date); q.hResAuto = true; if (!isBuy) D.push(q.name + ' = 거주 주택 · 거주 연수 빈칸 → 보유 기간 내내 거주로 봄(가정 · ' + q.hRes + '년)'); } return; }
+          if (isBuy) q.hRes = 0;   
+          var jv = Math.round(q.value * R.houseJeonse), dv = Math.round(jv * R.houseDepShare);
+          if (!q._depSet) { q.deposit = Math.min(Math.max(0, q.value - q.debt), dv); q.depDef = true; }
+          if (R.storyInc && !q._rentSet) { q.rentY = Math.round(Math.max(0, jv - q.deposit) * R.houseConv); q.rentDef = true; }   
+          if (!isBuy && (q.depDef || q.rentDef)) D.push(q.name + ' = 거주 아님 → 임대 놓음(가정) : ' + [q.depDef ? '임대보증금 ' + eok(q.deposit) : '', q.rentDef ? '연 임대료 ' + eok(q.rentY) : ''].filter(Boolean).join(', ')); };
+      if (R.storyHRent) { var hsL = M.assets.filter(isHouse);
+        hsL.forEach(function (q) { var g = hrTop(q); if (q.liveSet && q.live && g) hrG[g] = 1; if (!g) { q.live = false; q.liveSet = true; } });
+        var hsC = {}; hsL.forEach(function (q) { if (q.liveSet) return; var g = hrTop(q); if (hrG[g]) { q.live = false; return; } var c = hsC[g]; if (!c || (q.hRes > 0 && q.hRes > c.hRes)) hsC[g] = q; });
+        hsL.forEach(function (q) { if (q.liveSet) return; var g = hrTop(q); q.live = hsC[g] === q; q.liveAuto = true; }); Object.keys(hsC).forEach(function (g) { hrG[g] = 1; });
+        hsL.forEach(function (q) { hrApply(q, false); });
+        if (hsL.some(function (q) { return !q.live; })) D.push('거주 주택이 아닌 주택 = 임대 놓음(가정 · 세대마다 거주 주택 하나) : 임대보증금 = 시가 × ' + Math.round(R.houseJeonse * R.houseDepShare * 1000) / 10 + '%(전세 환산가 = 시가 × ' + Math.round(R.houseJeonse * 100) + '% — KB부동산 서울 아파트 전세가율 50.92%, 2026년 1월 — 의 절반), 연 임대료 = 나머지 절반 × ' + Math.round(R.houseConv * 10000) / 100 + '%(법정 전월세전환율 = 한국은행 기준금리 3.25%(2026년 11월) + 연 2% · 주택임대차보호법 §7의2 2호, 시행령 §9②) · 임대료는 물가(임대료 오름)대로 오름 · 보증금 = 채무 · 칸에 넣으면 그 값');
+        D.push('주택임대소득 = 부부 합쳐 주택 1채(기준시가 12억 이하)면 비과세, 2채부터 월세 과세 · 보증금 간주임대료 = 3주택 이상(보증금 합 3억 초과) 또는 기준시가 12억 초과 2주택(보증금 합 12억 초과)일 때 (보증금 − 3억) × 60% × 연 3.1% · 주택임대 수입 연 2천만원 이하 = 분리과세(필요경비 50%, 그 밖 종합소득금액 2천만원 이하면 200만원 공제, 14%)와 종합과세 중 적은 쪽 · 지분이 조금이라도 있으면 주택 수에 넣음(세금 많은 쪽 · 실제는 지분 가장 큰 사람 소유로 계산), 소형주택 제외와 등록임대주택 특례는 안 봄, 보증금 3억 공제 = 사람마다'); }
       var aid = {}; M.assets.forEach(function (a) { if (aid[a.id]) a.id = a.id + '_' + Math.random().toString(36).slice(2, 6); aid[a.id] = a; });
       M._P = ids; M._A = aid;
       M.plans = (Array.isArray(M.plans) ? M.plans : []).map(function (pl, k) { pl = pl || {};
-        var bid = {}; (Array.isArray(pl.sents) ? pl.sents : []).forEach(function (s, j) { if (s && s.verb === 'buy' && s.buy) bid[String(s.buy.id || ('B' + j))] = 1; });   
+        var bid = {}, hrGp = Object.assign({}, hrG); (Array.isArray(pl.sents) ? pl.sents : []).forEach(function (s, j) { if (s && s.verb === 'buy' && s.buy) bid[String(s.buy.id || ('B' + j))] = 1; });   
         return { name: String(pl.name || ('안 ' + (k + 1))), sents: (Array.isArray(pl.sents) ? pl.sents : []).map(function (s, j) { s = s || {};
           var items = (Array.isArray(s.items) ? s.items : []).map(function (x) { return { asset: String(x && x.asset || ''), pct: has(x && x.pct) ? Math.min(100, Math.max(0, +x.pct)) : 100 }; }).filter(function (x) { return (aid[x.asset] || bid[x.asset]) && x.pct > 0; });
           var to = (Array.isArray(s.to) ? s.to : []).map(function (x) { return { who: String(x && x.who || ''), pct: has(x && x.pct) ? Math.max(0, +x.pct) : null }; }).filter(function (x) { return ids[x.who] && (ids[x.who].rel !== 'corp' || !s.verb || s.verb === 'give' || (R.storyCorpMix && s.verb === 'incorp')); });      
@@ -7134,10 +7212,11 @@ var ISV = (function () {
           to.forEach(function (x) { if (x.pct === null) x.pct = tn ? Math.max(0, 100 - ts) / tn : 0; }); ts = to.reduce(function (a, x) { return a + x.pct; }, 0); if (ts > 0) to.forEach(function (x) { x.pct = x.pct * 100 / ts; });
           var how = HOWN[s.how] ? s.how : '', verb = VERB[s.verb] ? s.verb : 'give', bu = null;
           if (verb === 'buy' && s.buy && KN[s.buy.kind] && nz(s.buy.value) > 0) { bu = normA(Object.assign({}, s.buy, { id: String(s.buy.id || ('B' + j)), owners: [], acq: s.buy.value, acqDate: '2000-01-01' }), 0); bu.build = !!s.buy.build;
+            if (R.storyHRent && isHouse(bu)) { var bg = hrGrp(ids[s.from] ? String(s.from) : M.decedent); if (!bu.liveSet) { bu.live = !!bg && !hrGp[bg]; bu.liveAuto = true; } if (!bg) bu.live = false; if (bu.live && bg) hrGp[bg] = 1; hrApply(bu, true); }   
             if (R.storyLoan && s.buy.loanAuto) bu.loanAuto = true;   
             if (R.storyCorpLoan && s.buy.lend) bu.lend = { from: ids[s.buy.lend.from] ? String(s.buy.lend.from) : M.decedent, amt: has(s.buy.lend.amt) && isFinite(+s.buy.lend.amt) ? Math.max(0, +s.buy.lend.amt) : null }; }
           var wAuto = (verb === 'give' || verb === 'incorp') && !has(s.when) && how !== 'inherit' && how !== 'keep';
-          return { verb: verb, from: ids[s.from] ? String(s.from) : M.decedent, items: items, to: to, when: how === 'inherit' ? M.years : Math.max(0, Math.min(M.years - 1, Math.round(+s.when || 0))), wAuto: wAuto, how: verb === 'give' ? how : '', price: has(s.price) ? Math.max(0, +s.price) : 100, priceSet: has(s.price),
+          return { verb: verb, from: ids[s.from] ? String(s.from) : M.decedent, items: items, to: to, when: how === 'inherit' ? M.years : Math.max(0, R.storyLateSkip ? Math.round(+s.when || 0) : Math.min(M.years - 1, Math.round(+s.when || 0))), wAuto: wAuto, how: verb === 'give' ? how : '', price: has(s.price) ? Math.max(0, +s.price) : 100, priceSet: has(s.price),
             won: has(s.won) && +s.won > 0 ? +s.won : null, unpaid: !!s.unpaid && s.unpaid !== 'n', years: Math.max(1, Math.round(+s.years || 5)), rent: Math.max(0, nz(s.rent)), buy: bu, mix: s.mix || null }; }).filter(function (s) {
             if (s.verb === 'buy') return !!s.buy; if (s.verb === 'give') return s.items.length && (s.to.length || s.how === 'keep'); if (s.verb === 'incorp') return s.items.length && s.to.length; if (s.verb === 'rent') return s.items.length && s.rent > 0; return s.items.length; }) }; });
       M.trendYears = Array.isArray(M.trendYears) ? M.trendYears.map(function (y) { return Math.round(+y); }).filter(function (y) { return y >= 1 && y <= 40; }) : [5, 10, 15, 20, 25, 30];
@@ -7212,9 +7291,21 @@ var ISV = (function () {
     
     function HW(h) { return !h ? {} : typeof h === 'string' ? { m: h } : h; }
     function run(M, plan, hows, N, OPT) {
+      if (!R.storyLowBest) return run0(M, plan, hows, N, OPT);
+      var ix = []; plan.sents.forEach(function (s, i) { var h = HW(hows[i]); if ((!s.verb || s.verb === 'give') && (h.m || s.how) === 'low' && !s.priceSet && h.lowIn === undefined) ix.push(i); });
+      if (!ix.length) return run0(M, plan, hows, N, OPT);
+      var hs = plan.sents.map(function (s, i) { return Object.assign({}, HW(hows[i])); }); ix.forEach(function (i) { hs[i].lowIn = false; });
+      function evSum(r, i) { return (r.events || []).reduce(function (a, e) { return e.i === i ? a + (e.lines || []).reduce(function (b, l) { return b + (l.ref ? 0 : l.amt || 0); }, 0) : a; }, 0); }
+      var pk = []; ix.forEach(function (i) { var a = evSum(run0(M, plan, hs, N, { fast: true }), i); hs[i].lowIn = true; var b = evSum(run0(M, plan, hs, N, { fast: true }), i); if (!(b < a)) hs[i].lowIn = false; pk.push({ i: i, at: a, in1: b, pick: b < a ? 'in' : 'at' }); });
+      var r = run0(M, plan, hs, N, OPT); r.lowPick = pk;
+      pk.forEach(function (z) { var sn = plan.sents[z.i], an = (sn.items || []).map(function (it) { var q = M._A && M._A[it.asset] || (M.assets || []).filter(function (x) { return x.id === it.asset; })[0] || (M._B && M._B[it.asset]); return q ? q.name : it.asset; }).join(', ');
+        r.risks.push({ lvl: 'ℹ', t: '가정 : ' + an + ' 저가 매매 값(자동) = ' + (z.pick === 'in' ? '기준금액보다 1원 덜 싸게(유상 취득)' : '딱 기준금액(시가 30%와 3억 중 적은 값)만큼 싸게') + ' — 그 사건 세금 합(양도세 + 증여세 + 취득세) 적은 쪽 · 딱 기준금액 ' + eok(z.at) + ' ↔ 1원 안쪽 ' + eok(z.in1), law: '지방세법 §7⑪4호 단서 · 영 §11의3 · 상증법 §35' }); });
+      return r;
+    }
+    function run0(M, plan, hows, N, OPT) {
       OPT = OPT || {};
       var K = M._K, dec = M.decedent, date = M.date, P1 = M.plus1, NE = N + (P1 ? 1 / 366 : 0), dN = P1 ? A.addDays(addY(date, N), 1) : addY(date, N);
-      var AS = M.assets.slice(), AID = {}, ENT = {}, CC = {}, RENT = [], EV = [], SPEND = {}, MIX = {}, YR = {}, curEv = null, Qd = [], RCV = [], SPT = [], LOANS = [];
+      var AS = M.assets.slice(), AID = {}, ENT = {}, CC = {}, RENT = [], EV = [], SPEND = {}, MIX = {}, YR = {}, curEv = null, Qd = [], RCV = [], SPT = [], LOANS = [], YG = [];
       AS.forEach(function (a) { AID[a.id] = a; });
       
       var HHR = null; if (R.storyHH && M.hhOn) { HHR = {}; var hf = function (x) { while (HHR[x] && HHR[x] !== x) x = HHR[x]; return x; }, hu = function (a, b) { if (!a || !b || !M._P[a] || !M._P[b]) return; HHR[a] = HHR[a] || a; HHR[b] = HHR[b] || b; var ra = hf(a), rb = hf(b); if (ra !== rb) HHR[ra] = rb; };
@@ -7232,18 +7323,73 @@ var ISV = (function () {
       function aLaw(who, t) { return ASEP[who + '|' + t] ? ' · 지방세법 영 §28의3②2호(동거봉양 합가 = 별도 세대 · 부모 쪽 주택 ' + ASEP[who + '|' + t] + '채 안 셈)' : ''; }
       function acqSepOn(t) { if (!(R.storyAcqSep && HHR)) return false; var me = M._P[M._me]; if (!me || !((+me.age || 0) + t >= 30 || M._sp)) return false; return parOld(t, 65); }
       function jOther(w, t, byP) { if (!(R.storyHHJ && HHR && HHR[w])) return false; var sp = K.spouseOf(w); return Object.keys(HHR).some(function (k) { return k !== w && k !== sp && HHR[k] === HHR[w] && byP[k] && byP[k].h.length > 0 && !jSep(w, k, t); }); }
+      function fdOK(w) { var p = M._P[w]; return !!(p && w !== dec && p.fund > 0 && ['me', 'spouse', 'parent', 'corp'].indexOf(p.rel) < 0); }   
+      var FDN = function (w) { var p = M._P[w]; return fdOK(w) ? (R.storyFundInt ? p.fund * Math.pow(1 + gCashOf(M) / 100, N) : p.fund) : 0; };   
       var FI = {};   
       function fiTo(w, t) { return (FI[w] || []).reduce(function (a, z) { return z.t < t ? a + z.a : a; }, 0); }
-      function fundAt(w, t) { var p = M._P[w], ac = R.storyInc ? fiTo(w, Math.max(0, t)) : 0; if (!p || (p.fund == null && !(ac > 0))) return null; return (p.fund || 0) + (R.storyFundY && p.fundY > 0 ? p.fundY * Math.max(0, t) : 0) + ac; }   
+      var FX = [], FXT = { gift: 1, giftLow: 1, giftBiz: 1, gift45: 1, gift45L: 1, acqS: 1, acqG: 1, acqB: 1, deferPay: 1, citG: 1 };   
+      var TFL = { cgt: 1, acqBuy: 1, citG: 1, deferPay: 1, acqC: 1, regC: 1, rtx: 1, itx: !!R.storyInc, hold: !!(R.storyInc && R.storyHoldCash), loanInt: 1 };   
+      function fxTo(w, t) { return FX.reduce(function (a, z) { return z.who === w && z.t <= t ? a + z.a : a; }, 0); }
+      function fxAdd(w, t, a, k) { if (R.storyFundFlow && a && M._P[w]) FX.push({ who: w, t: t, a: a, k: k }); }
+      function fundAt(w, t) { var p = M._P[w], ac = R.storyInc ? fiTo(w, Math.max(0, t)) : 0, fx = R.storyFundFlow ? fxTo(w, t) : 0; if (!p || (p.fund == null && !(ac > 0) && !(fx > 0))) return null; var fv = (p.fund || 0) + (R.storyFundY && p.fundY > 0 ? p.fundY * Math.max(0, t) : 0) + ac + fx; return R.storyFundFlow ? Math.max(0, fv) : fv; }      
       function spentTo(w, t) { return SPT.reduce(function (a, z) { return z.who === w && z.t <= t ? a + z.a : a; }, 0); }
-      var hc = {}, gc = {};
+      var hc = {}, gc = {}, DINT = {}, NOSALE = [];
       var own = {}, dbt = {}, L = [], W = [], gifts = [], sales = [], cash = {}, paid = {}, recv = {};
-      AS.forEach(function (a) { own[a.id] = {}; dbt[a.id] = {}; a.owners.forEach(function (o) { own[a.id][o.who] = (own[a.id][o.who] || 0) + o.pct / 100; dbt[a.id][o.who] = (dbt[a.id][o.who] || 0) + o.pct / 100; }); });
+      var DPT = R.storyDepFollow ? {} : null;   
+      function dpOf(a, w) { return DPT ? (DPT[a.id] && DPT[a.id][w]) || 0 : (dbt[a.id] && dbt[a.id][w]) || 0; }
+      function oweV(a, d, dp) { return d === dp ? fl((a.debt + a.deposit) * d) : fl((a.debt || 0) * d + (a.deposit || 0) * dp); }
+      function dpMove(a, fr, to, x) { if (!DPT) return; var m = DPT[a.id] = DPT[a.id] || {}; m[fr] = Math.max(0, (m[fr] || 0) - x); if (to) m[to] = (m[to] || 0) + x; }
+      AS.forEach(function (a) { own[a.id] = {}; dbt[a.id] = {}; if (DPT) DPT[a.id] = {}; a.owners.forEach(function (o) { own[a.id][o.who] = (own[a.id][o.who] || 0) + o.pct / 100; dbt[a.id][o.who] = (dbt[a.id][o.who] || 0) + o.pct / 100; if (DPT) DPT[a.id][o.who] = dbt[a.id][o.who]; }); });
       M.people.forEach(function (p) { cash[p.id] = []; paid[p.id] = 0; });
+      
+      var BAS = null;
+      if (R.storyBasis) { BAS = {}; AS.forEach(function (a) { BAS[a.id] = {}; a.owners.forEach(function (o) { (BAS[a.id][o.who] = BAS[a.id][o.who] || []).push({ f: o.pct / 100, c: a.acq != null ? a.acq : 0, d: a.acqDate, o: true }); }); }); }
+      function basTake(a, who, mf) { if (!BAS) return null; var L0 = (BAS[a.id] = BAS[a.id] || {})[who] || [], tot = L0.reduce(function (s0, l) { return s0 + l.f; }, 0), out = [];
+        if (!(tot > 1e-12)) return [{ f: mf, c: a.acq != null ? a.acq : 0, d: a.acqDate, o: true, cy: null }];
+        if (R.storyFifo && L0.length > 1) { var need = Math.min(mf, tot);   
+          L0.map(function (l, i) { return { l: l, i: i }; }).sort(function (x, y) { return x.l.d < y.l.d ? -1 : x.l.d > y.l.d ? 1 : x.i - y.i; }).forEach(function (z) { var l = z.l; if (!(need > 1e-12)) return; var tf = Math.min(l.f, need); if (!(tf > 1e-12)) return; out.push({ f: tf, c: l.c, d: l.d, o: !!l.o, cy: l.cy || null, g101: l.g101 || null }); l.f -= tf; need -= tf; }); }
+        else { var k = Math.min(1, mf / tot); L0.forEach(function (l) { var tf = l.f * k; if (!(tf > 1e-12)) return; out.push({ f: tf, c: l.c, d: l.d, o: !!l.o, cy: l.cy || null, g101: l.g101 || null }); l.f -= tf; }); }
+        BAS[a.id][who] = L0.filter(function (l) { return l.f > 1e-9; });
+        if (out.length === 1) out[0].f = mf; else { var sf = out.reduce(function (s0, l) { return s0 + l.f; }, 0); if (sf > 0) out.forEach(function (l) { l.f = l.f * mf / sf; }); }
+        return out.length ? out : [{ f: mf, c: a.acq != null ? a.acq : 0, d: a.acqDate, o: true, cy: null }]; }
+      function basPut(a, who, lot) { if (!BAS) return null; ((BAS[a.id] = BAS[a.id] || {})[who] = BAS[a.id][who] || []).push(lot); return lot; }
+      function basCost(lots) { return lots.reduce(function (s0, l) { return s0 + fl(l.c * l.f); }, 0); }
+      
+      function pushSale(o, lots, mf) { var n0 = sales.length; pushSale0(o, lots, mf); if (R.storyFundFlow && M._P[o.who] && !isCo(o.who)) for (var si = n0; si < sales.length; si++) { var c0 = 0; try { c0 = cgtOne(sales[si]).tax || 0; } catch (e) { c0 = 0; } fxAdd(o.who, o.t, -c0, 'cgt'); } }   
+      
+      var EW;
+      function edgeW(o, l) { var a = o.a, k; EW = EW || {};
+        if (l.cy && o.t - l.cy.t0 === l.cy.y) { k = 'c|' + a.id + '|' + o.who + '|' + o.t; if (!EW[k]) { EW[k] = 1; W.push({ lvl: '⚠', t: nm(o.who) + ' ' + a.name + ' = 증여받은 지 딱 ' + l.cy.y + '년 되는 해 양도 → 이 계산은 ' + l.cy.y + '년 + 1일 뒤로 봄(이월과세 없음) · 하루라도 이르면 이월과세(준 사람 취득가액으로 양도세)', law: '소득세법 §97의2①' }); } }
+        if (l.g101 && o.t - l.g101.t0 < 10) { k = 'g|' + a.id + '|' + o.who + '|' + o.t; if (!EW[k]) { EW[k] = 1; W.push({ lvl: '⚠', t: nm(o.who) + ' ' + a.name + ' = ' + nm(l.g101.from) + '에게 증여받은 지 ' + (o.t - l.g101.t0) + '년 만에 양도 → 증여세 + 양도세가 ' + nm(l.g101.from) + '가 직접 판 양도세보다 적으면 ' + nm(l.g101.from) + '가 판 것으로 봄(양도 대금이 받은 사람에게 실제로 귀속되면 제외) · 이 계산은 비교 안 함', law: '소득세법 §101②' }); } } }
+      function pushSale0(o, lots, mf) { if (!BAS || !lots || !lots.length) { sales.push(o); return; }
+        var dS = 0, dP = 0, one1 = lots.length === 1; lots.forEach(function (l, i) { var w = mf > 0 ? l.f / mf : 1, last = i === lots.length - 1, sv = last ? o.sale - dS : fl(o.sale * w), q = { sale: sv, acq: one1 ? o.acq : fl(l.c * l.f * (o.acqK != null ? o.acqK : 1)), f: l.f, bd: l.d, lo: !!l.o, cy: l.cy || null }; dS += sv; if (R.storyEdgeWarn) edgeW(o, l);
+          if (o.paidIn != null) { q.paidIn = last ? o.paidIn - dP : fl(o.paidIn * w); dP += q.paidIn; } sales.push(Object.assign({}, o, q)); }); }
+      function hDate(a, w) { var L0 = BAS && BAS[a.id] && BAS[a.id][w]; return L0 && L0.length ? L0.reduce(function (m, l) { return l.d < m ? l.d : m; }, L0[0].d) : a.acqDate; }
+      
+      function hRes0(a, w) { if (R.storyHRent) return !!a.live && (a.t0 > 0 ? a.buyer === w : (a.owners || []).some(function (o) { return o.who === w; }));    return a.hRes > 0 && !(a.t0 > 0) && (a.owners || []).some(function (o) { return o.who === w; }); }
+      var curTY = 2026;   
+      function taxYr(t) { if (!R.storyJbsYr) return 2026 + t; var d = /^(\d{4})-(\d{2}-\d{2})$/.exec(M.date || ''); return (d ? +d[1] + (d[2] <= '06-01' ? 0 : 1) : 2026) + t; }
+      function jbsRun(inp, yr) { if (R.storyPt27 && curTY >= 2027 && inp.owner !== '법인') inp = Object.assign({}, inp, { ptRule: { fmvOne: false, special: false } }); var key = 'J' + JSON.stringify([inp, yr]), hv = hc[key]; if (hv === undefined) { var v = 0, jb = 0; try { var r1 = JBSM.calc0(inp, yr); v = r1.hold.total; jb = r1.pay || 0; } catch (e) { v = 0; jb = 0; } v = Math.max(0, fl(v)); jb = Math.min(v, Math.max(0, fl(jb))); hc[key] = hv = { v: v, j: jb }; } return hv; }
+      function jbsH(h, w) { var a = AID[h.id], o = { price: h.price, share: h.share }; if (a && hRes0(a, w)) o.resid = true; if (a && a.adj) o.adj = true; return o; }
+      function jbsOne(h, w, t, whole) { var a = AID[h.id], p = M._P[w], o = jbsH(h, w); if (whole) o.share = 1; return { owner: '개인', one: true, age: (+p.age || 0) + t, hold: a ? yrs(hDate(a, w), dAt(M, t)) : 0, resid: o.resid && a ? (a.hRes || 0) + t - (R.storyHRent ? a.t0 || 0 : 0) : 0, houses: [o] }; }
+      function jbsP(w, b, p, sp, one, t, yr, byP, JP) {
+        if (JP[w]) return JP[w];
+        if (one) return Object.assign({ one: true }, jbsRun(jbsOne(b.h[0], w, t), yr));
+        var bs = sp && M._P[sp] && M._P[sp].rel !== 'corp' ? byP[sp] : null;
+        
+        if (b.h.length === 1 && bs && bs.h.length === 1 && bs.h[0].id === b.h[0].id && b.h[0].share + bs.h[0].share >= 1 - 1e-9 && p.res && M._P[sp].res && !jOther(w, t, byP) && !jOther(sp, t, byP)) {
+          var e1 = jbsRun({ owner: '개인', one: false, jointNoElect: true, ptOne: true, houses: [jbsH(b.h[0], w)] }, yr), e2 = jbsRun({ owner: '개인', one: false, jointNoElect: true, ptOne: true, houses: [jbsH(bs.h[0], sp)] }, yr);
+          
+          var cand = R.storyJbsElect ? [w, sp] : b.h[0].share > bs.h[0].share + 1e-9 ? [w] : bs.h[0].share > b.h[0].share + 1e-9 ? [sp] : [w, sp], el = null;
+          cand.forEach(function (c) { var r = jbsRun(jbsOne(c === w ? b.h[0] : bs.h[0], c, t, true), yr); if (!el || r.v < el.v) el = r; });
+          if (el && el.v < e1.v + e2.v) { var sw = b.h[0].share / (b.h[0].share + bs.h[0].share), v1 = fl(el.v * sw), j1 = fl(el.j * sw); JP[w] = { v: v1, j: j1, one: true, joint: 'elect' }; JP[sp] = { v: el.v - v1, j: el.j - j1, one: true, joint: 'elect' }; }
+          else { JP[w] = { v: e1.v, j: e1.j, one: false, joint: 'each' }; JP[sp] = { v: e2.v, j: e2.j, one: false, joint: 'each' }; }
+          return JP[w]; }
+        return Object.assign({ one: false }, jbsRun({ owner: '개인', one: false, houses: b.h.map(function (h) { return jbsH(h, w); }) }, yr)); }
       function nm(id) { return M._P[id] ? M._P[id].name : ENT[id] ? ENT[id].name : id; }
       function isCo(w) { return !!ENT[w] || !!(M._P[w] && M._P[w].rel === 'corp'); }
       function flow(who, t, amt) { if (cash[who]) cash[who].push({ t: t, a: amt }); else if (ENT[who]) (CC[who] = CC[who] || []).push({ t: t, a: amt }); }
-      function line(o) { o.amt = Math.round(o.amt || 0); if (o.who && paid[o.who] !== undefined) paid[o.who] += o.amt; if (curEv) { o.ev = curEv.i; curEv.lines.push(o); } L.push(o); return o; }
+      function line(o) { o.amt = Math.round(o.amt || 0); if (o.who && paid[o.who] !== undefined) paid[o.who] += o.amt; if (R.storyFundFlow && FXT[o.id] && typeof o.t === 'number' && !o.ref && o.amt > 0) fxAdd(o.who, o.t, -o.amt, o.id); if (R.storyTaxFlow && o.who === dec && typeof o.t === 'number' && !o.ref && !TFL[o.id] && o.amt) { flow(dec, o.t, -o.amt); o._fl = 1; }    if (curEv) { o.ev = curEv.i; curEv.lines.push(o); } L.push(o); return o; }
       function houseCnt(who, t, acq) {  var sp = K.spouseOf(who), n = 0;
         if (HHR && HHR[who]) { var mem = Object.keys(HHR).filter(function (k) { return HHR[k] === HHR[who]; });
           if (acq && acqSepOn(t)) { var isP = function (k) { return M._P[k] && M._P[k].rel === 'parent' && M._P[k].hh === true; }, wp = isP(who), m2 = mem.filter(function (k) { return isP(k) === wp; }), cH = function (L) { var c = 0; AS.forEach(function (a) { if (isHouse(a) && L.some(function (k) { return (own[a.id][k] || 0) > 1e-9; })) c++; }); return c; }, c1 = cH(mem), c2 = cH(m2);
@@ -7253,13 +7399,13 @@ var ISV = (function () {
       function VAL(a, t) { return a.dyn ? NAV(a.dyn, t) : grow(a.value, gOf(M, a), Math.max(0, t - (a.t0 || 0))); }
       function STD(a, t) { return grow(a.std, M.gProp, Math.max(0, t - (a.t0 || 0))); }
       function NAV(cid, t) { var E = ENT[cid], v = 0; if (!E) return 0;
-        AS.forEach(function (a) { if (!isRE(a)) return; var f = own[a.id][cid] || 0, d = dbt[a.id][cid] || 0; if (f > 1e-9) v += fl(VAL(a, t) * f); if (d > 1e-9) v -= fl((a.debt + a.deposit) * d); });
-        (CC[cid] || []).forEach(function (z) { if (z.t < t) v += z.a * Math.pow(1 + M.gOther / 100, t - z.t); });
+        AS.forEach(function (a) { if (!isRE(a)) return; var f = own[a.id][cid] || 0, d = dbt[a.id][cid] || 0, dp = dpOf(a, cid); if (f > 1e-9) v += fl(VAL(a, t) * f); if (d > 1e-9 || dp > 1e-9) v -= oweV(a, d, dp); });
+        (CC[cid] || []).forEach(function (z) { if (z.t < t) v += z.a * Math.pow(1 + gCashOf(M) / 100, t - z.t); });
         return fl(Math.max(0, v - E.costs) * E.prem); }
       var hist = {};
       function snapOwn() { var o = {}; AS.forEach(function (a) { o[a.id] = JSON.parse(JSON.stringify(own[a.id])); }); return o; }
       function snap(t) { hist[t] = snapOwn(); }
-      var ss = plan.sents.map(function (s, i) { var h = HW(hows[i]); return Object.assign({ i: i }, s, { how: s.verb && s.verb !== 'give' ? s.verb : (h.m || s.how || 'gift'), when: h.when != null ? h.when : s.when, mix: h.mix || s.mix || null }); });
+      var ss = plan.sents.map(function (s, i) { var h = HW(hows[i]); return Object.assign({ i: i }, s, { how: s.verb && s.verb !== 'give' ? s.verb : (h.m || s.how || 'gift'), when: h.when != null ? h.when : s.when, mix: h.mix || s.mix || null, lowIn: !!h.lowIn }); });
       var inhS = ss.filter(function (s) { return s.how === 'inherit'; });
       ss = ss.filter(function (s) { return s.how !== 'inherit' && s.how !== 'keep'; }).sort(function (a, b) { return a.when - b.when || a.i - b.i; });
       
@@ -7269,17 +7415,26 @@ var ISV = (function () {
       if (R.storyPast && M.past && M.past.length) M.past.forEach(function (x) {
         var dd = (Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) - Date.UTC(+x.date.slice(0, 4), +x.date.slice(5, 7) - 1, +x.date.slice(8, 10))) / 864e5, tp = -dd / 365.2425;
         var q = gOpts(x.from, x.to, tp, x.date), res = T.gift(Object.assign({ amount: x.amount, debt: 0 }, q.o)), r2 = Object.assign({}, res);
-        var dEng = Math.max(0, Math.min(res.deductionGeneral, res.taxableTotal) - (q.o.priorDed || 0) * (res.priorGifts > 0 ? 1 : 0)), dU = x.ded != null ? Math.min(x.ded, x.amount) : dEng;
+        var dEng = Math.max(0, Math.min(res.deductionGeneral, res.taxableTotal) - (q.o.priorDed || 0) * (res.priorGifts > 0 ? 1 : 0)), dU = x.ded != null ? Math.min(x.ded, x.amount) : dEng; var capG = null;
+        if (R.storyPastCap && x.ded != null) { var capD = T.gift(Object.assign({ amount: 1e13, debt: 0 }, q.o, { prior: 0, priorTax: 0, priorDed: 0, usedDed: 0, priorSurcharge: 0, priorGross: 0 })).deductionGeneral || 0, mb = (q.r.rel === 'parent' || q.r.rel === 'grand') && x.date >= '2024-01-01' ? 1 * EOK : 0;   
+          capG = capD;   
+          if (dU > capD + mb) { dU = capD + mb; W.push({ lvl: '⚠', t: '이미 한 증여 ' + nm(x.from) + ' → ' + nm(x.to) + ' 「그때 공제」 ' + eok(x.ded) + ' = 한도 ' + eok(capD + mb) + ' 넘음 → 한도까지만 봄', law: '상증법 §53 · §53의2' }); } }
         if (x.ded != null) r2.taxBase = Math.max(0, res.taxBase + dEng - dU);
+        var dGen = dU, dMb = 0; if (R.storyPastCap && x.ded != null && capG != null) { dGen = Math.min(dU, capG); dMb = dU - dGen;
+          if (x.tax == null) { var rr = T.gift({ amount: r2.taxBase, rel: 'other', dedKey: 'other', date: x.date }); if (rr && rr.taxBase === r2.taxBase) r2.calculatedTax = rr.calculatedTax; } }   
         if (x.tax != null) r2.calculatedTax = x.tax;
-        gifts.push({ from: x.from, to: x.to, t: tp, pd: x.date, amt: x.amount, gross: x.amount, debt: 0, res: r2, key: q.key, dedUsed: dU, rel: q.r.rel, past: true });
+        gifts.push({ from: x.from, to: x.to, t: tp, pd: x.date, amt: x.amount, gross: x.amount, debt: 0, res: r2, key: q.key, dedUsed: dGen, mbUsed: dMb || undefined, rel: q.r.rel, past: true });
         W.push({ lvl: 'ℹ', t: '이미 한 증여 ' + nm(x.from) + ' → ' + nm(x.to) + ' ' + x.date + ' ' + eok(x.amount) + ' · 그때 산출세액 ' + eok(r2.calculatedTax) + (x.tax != null ? '(넣은 값)' : '(엔진 계산 · 그때 공제 ' + eok(dU) + ')') + ' · 뒤 10년 안 같은 증여자(직계존속이면 그 배우자 포함) 증여와 합산 · 상속 때 ' + (x.from === dec ? '상속인 10년, 그 밖 5년 안이면 상속재산에 가산 + 증여세액공제' : '피상속인이 준 것이 아니라 상속재산 가산 없음'), law: '상증법 §47② · §53 · §58 · §13① · §28' }); });
+      if (R.storyLateSkip) ss.forEach(function (s) { if (s.when >= Math.max(1, N) && !(OPT.now && N < 1 && s.when === 0)) { var an = (s.buy ? [s.buy.name] : (s.items || []).map(function (it) { var q = AID[it.asset] || (M._B && M._B[it.asset]); return q ? q.name : it.asset; })).join(', '), tn = (s.to || []).map(function (x) { return nm(x.who); }).join(', ');
+        W.push({ lvl: 'ℹ', t: '「' + an + (tn ? ' → ' + tn : '') + '」 ' + s.when + '년 뒤 ' + ({ buy: '사기', sell: '팔기', rent: '임대 시작', hold: '보유', incorp: '현물출자' }[s.how] || HOWN[s.how] || '사건') + ' = 상속(' + yL(N, P1, 1) + ')보다 늦어 일어나지 않음(그 재산은 상속으로 넘어감)', law: '' }); } });   
       var NL = OPT.now && N < 1 ? 1 : N;   
       for (var y = 0; y < NL; y++) {
         ss.filter(function (s) { return s.when === y; }).forEach(function (s) { doEvent(s, y); });
         Qd.filter(function (q) { return q.t === y; }).forEach(function (q) { var e0 = curEv; curEv = q.ev; q.fn(); curEv = e0; });
-        snap(y); YR[y] = yearTax(hist[y], y); yearFlow(YR[y], y);
-        LOANS.forEach(function (l) { if (y >= l.t0 && y < N) flow(l.who, y, -fl(l.a * l.rate)); });   
+        snap(y); YR[y] = yearTax(hist[y], y); if (!(R.storyNowNoFlow && y >= N)) yearFlow(YR[y], y);   
+        LOANS.forEach(function (l) { if (y >= l.t0 && y < N) { flow(l.who, y, -fl(l.a * l.rate)); if (R.storyDebtInt) fxAdd(l.who, y + 1, -fl(l.a * l.rate), 'int'); } });      
+        if (R.storyDebtInt && y < N) { var dr = (M.loanRate != null ? M.loanRate : 4) / 100; AS.forEach(function (a) { var d0 = a._d0 != null ? a._d0 : (a.t0 > 0 ? 0 : a.debt || 0); if (!(d0 > 0) || (a.t0 || 0) > y || !dbt[a.id]) return;
+          Object.keys(dbt[a.id]).forEach(function (w) { var d = dbt[a.id][w] || 0; if (!(d > 1e-9) || w === '@out') return; var iv = fl(d0 * d * dr); if (!(iv > 0)) return; flow(w, y, -iv); fxAdd(w, y + 1, -iv, 'int'); var k = w + '|' + a.id; (DINT[k] = DINT[k] || { who: w, a: a, sum: 0, n: 0, y0: iv }).sum += iv; DINT[k].n++; }); }); }   
       }
       Qd.filter(function (q) { return q.t >= NL; }).forEach(function (q) { W.push({ lvl: 'ℹ', t: q.what + ' = ' + q.t + '년 뒤라 상속(' + yL(N, P1, 1) + ') 전에 못 함 → 계산에서 뺌', law: '' }); });
       
@@ -7292,9 +7447,29 @@ var ISV = (function () {
         if (!OPT.fast) { ev.before = b0; ev.after = yearTax(snapOwn(), t); }
         EV.push(ev); curEv = null;
       }
+      function acqSaleIn(a, fj, pj, vj, V, Sd, cnt0, r0, fam, nH, dA) { var aBi = { kind: isHouse(a) ? 'house' : 'land', area: isHouse(a) && a.big85 ? 86 : 0, cause: 'buy', owner: 'person', metro: '', price: pj, mv: vj, related: r0.rel !== 'other', fam: fam, famProof: true, nH: nH, date: dA };
+        if (R.storyAcqShare) { if (fj < 1 - 1e-9 && fj > 1e-9) { aBi.price = Math.round(pj / fj); aBi.mv = V; aBi.share = Math.round(fj * 1e8) / 1e6; }   
+          if (isHouse(a)) { aBi.adj = !!a.adj; aBi.std = Sd; aBi.donorOne = cnt0 === 1; } }   
+        return aBi; }
+      
+      function famLtv(s, t, dA) { var fr = s.from, out = { bank: {}, bad: [] }, ex = {}; if (!(R.storyFamLtv && R.storyLtv > 0) || s.unpaid || (s.how !== 'sale' && s.how !== 'low')) return out;
+        s.items.forEach(function (it, ii) { var a = AID[it.asset]; if (!a || !isRE(a)) return; var f0 = own[a.id][fr] || 0; if (!(f0 > 1e-9)) return; if (s.to.some(function (x) { return isCo(x.who); })) return;
+          var autoLow = s.how === 'low' && !s.priceSet, mf = f0 * it.pct / 100, V = VAL(a, t), Sd = STD(a, t), cnt0 = houseCnt(fr, t), dMoveD = DPT && a.deposit > 0 ? dpOf(a, fr) * (mf / f0) : 0;
+          s.to.forEach(function (x) { var w = x.who, fa = fundAt(w, t); if (fa == null) return;
+            var fj = mf * x.pct / 100, vj = fl(V * fj), depJ = dMoveD > 0 ? fl(a.deposit * dMoveD * x.pct / 100) : 0;
+            var pj = s.priceAbs != null ? fl(s.priceAbs * fj) : autoLow ? (R.storyLowBest && s.lowIn ? vj - fl(Math.min(vj * 0.3, 3 * EOK * Math.min(1, fj))) + 1 : vj - fl(Math.min(vj * 0.3, 3 * EOK))) : fl(vj * s.price / 100), pc = Math.max(0, pj - depJ);
+            var r0 = K.rel(fr, w), fam = r0.rel === 'spouse' || r0.rel === 'parent' || r0.rel === 'child' || r0.rel === 'grand', sv = JSON.stringify(own[a.id]);
+            own[a.id][fr] = Math.max(0, f0 - mf); own[a.id][w] = (own[a.id][w] || 0) + fj; var nH = isHouse(a) ? Math.max(0, houseCnt(w, t, true) - 1) : 0; own[a.id] = JSON.parse(sv);
+            var tax = t10(A.calc(acqSaleIn(a, fj, pj, vj, V, Sd, cnt0, r0, fam, nH, dA))), left = Math.max(0, fa - spentTo(w, t) - (ex[w] || 0)), need = pc + tax, use = Math.min(left, need), bank = Math.max(0, Math.round(need - use)); ex[w] = (ex[w] || 0) + use;
+            var lim = Math.floor(pj * R.storyLtv + 1e-6), tot = bank + depJ;
+            if (tot > lim) out.bad.push({ short: tot - lim, lim: lim, loan: bank, dep: depJ, bank: bank, tax: tax, who: w, name: a.name, value: pj, fam: true, have: left });
+            else out.bank[ii + '|' + w] = { bank: bank, pc: pc, tax: tax, own: use, need: need }; }); });
+        return out; }
       
       function doSent(s, t) {
         var fr = s.from, dA = dAt(M, t), G = {};
+        var FL = famLtv(s, t, dA); if (FL.bad.length) { var b0 = FL.bad[0]; if (curEv) curEv.noBuy = b0; NOSALE.push(s.i);
+          FL.bad.forEach(function (z) { W.push({ lvl: '⚠', t: nm(z.who) + ' ' + z.name + ' (가족에게 사기) : 대출 한도 ' + Math.round(R.storyLtv * 100) + '%를 넘어 못 삼 · 자기 돈 ' + eok(z.short) + ' 부족(산 값 ' + eok(z.value) + ' × ' + Math.round(R.storyLtv * 100) + '% = ' + eok(z.lim) + ' < 은행 대출 ' + eok(z.loan) + (z.dep ? ' + 이어받는 임대보증금 ' + eok(z.dep) : '') + ' · 가진 돈 ' + eok(z.have) + ', 취득세 ' + eok(z.tax) + ') → 이 문장은 계산에서 뺌(유지와 같음)', law: '가정 : 대출 한도 = 산 값의 ' + Math.round(R.storyLtv * 100) + '%(은행 대출 + 임대보증금) · 가족 매매도 밖에서 살 때와 같음' }); }); return; }
         s.items.forEach(function (it) {
           var a = AID[it.asset]; if (!a) return; var f0 = own[a.id][fr] || 0;
           if (!(f0 > 1e-9)) { W.push({ lvl: '⚠', t: nm(fr) + '에게 ' + a.name + ' 지분이 없어 「' + a.name + ' → ' + s.to.map(function (x) { return nm(x.who); }).join(', ') + '」 문장은 건너뜀', law: '' }); return; }
@@ -7304,28 +7479,41 @@ var ISV = (function () {
           if (how !== 'gift' && !(R.storyCorpMix && s.allowCo && how === 'sale') && s.to.some(function (x) { return isCo(x.who); })) { how = 'gift'; W.push({ lvl: 'ℹ', t: '받는 사람이 법인 → ' + a.name + ' = 증여로 계산(법인세 + 주주 증여의제)', law: '상증법 §45의5' }); }
           if (how === 'sale' && isFinA(a)) { how = 'gift'; W.push({ lvl: '⚠', t: a.name + ' 매매 = 엔진 밖(상장주식·현금 양도) → 증여로 계산', law: '' }); }
           var mf = f0 * it.pct / 100, g = gOf(M, a), V = VAL(a, t), Sd = isRE(a) ? STD(a, t) : 0, DT = a.debt + a.deposit, df0 = dbt[a.id][fr] || 0;
-          var dMove = how === 'burden' ? df0 * (mf / f0) : 0, cnt0 = houseCnt(fr, t);   
+          var dMove = how === 'burden' ? df0 * (mf / f0) : 0, cnt0 = houseCnt(fr, t), dp0 = dpOf(a, fr), dMoveD = DPT ? (a.deposit > 0 && (how === 'burden' || how === 'gift' || how === 'sale') ? dp0 * (mf / f0) : 0) : dMove, depGift = !!DPT && how === 'gift' && dMoveD > 0;      
           own[a.id][fr] = Math.max(0, f0 - mf); if (own[a.id][fr] < 1e-9) own[a.id][fr] = 0;
           if (a.dyn) disp(a, fr, mf, t);
           if (how === 'burden') { dbt[a.id][fr] = Math.max(0, df0 - dMove); }
-          var dTot = 0, vTot = fl(V * mf), qTot = a.acq != null ? fl(a.acq * mf) : 0, pSum = 0;
+          if (DPT && dMoveD > 0) dpMove(a, fr, null, dMoveD);
+          var lotsT = basTake(a, fr, mf), dTot = 0, vTot = fl(V * mf), qTot = lotsT ? basCost(lotsT) : a.acq != null ? fl(a.acq * mf) : 0, pSum = 0;
           s.to.forEach(function (x) {
-            var fj = mf * x.pct / 100, vj = fl(V * fj), dj = how === 'burden' ? Math.min(vj, fl(DT * dMove * x.pct / 100)) : 0;
+            var fj = mf * x.pct / 100, vj = fl(V * fj), depJ = DPT && dMoveD > 0 ? fl(a.deposit * dMoveD * x.pct / 100) : 0, dj = how === 'burden' ? Math.min(vj, DPT ? fl(a.debt * dMove * x.pct / 100) + depJ : fl(DT * dMove * x.pct / 100)) : depGift ? Math.min(vj, depJ) : 0;
             own[a.id][x.who] = (own[a.id][x.who] || 0) + fj;
             if (how === 'burden') dbt[a.id][x.who] = (dbt[a.id][x.who] || 0) + dMove * x.pct / 100;
+            if (DPT && dMoveD > 0) { DPT[a.id][x.who] = (DPT[a.id][x.who] || 0) + dMoveD * x.pct / 100; if (how !== 'burden' && !(dbt[a.id][x.who] > 0)) dbt[a.id][x.who] = dbt[a.id][x.who] || 0; }
             recv[x.who] = (recv[x.who] || 0) + vj; dTot += dj;
             var k = x.who; G[k] = G[k] || { who: x.who, amt: 0, debt: 0, items: [] };
             if (how === 'sale') {
               
-              var pj = s.priceAbs != null ? fl(s.priceAbs * fj) : autoLow ? vj - fl(Math.min(vj * 0.3, 3 * EOK)) : fl(vj * s.price / 100); pSum += pj;
-              if (s.unpaid) { RCV.push({ from: fr, to: x.who, t: t, a: pj, asset: a.name }); recv[x.who] -= pj; }   
-              else { flow(x.who, t, -pj); flow(fr, t, pj); recv[x.who] -= pj; SPEND[x.who] = (SPEND[x.who] || 0) + pj; SPT.push({ who: x.who, t: t, a: pj }); }
+              var pj = s.priceAbs != null ? fl(s.priceAbs * fj) : autoLow ? (R.storyLowBest && s.lowIn ? vj - fl(Math.min(vj * 0.3, 3 * EOK * Math.min(1, fj))) + 1  : vj - fl(Math.min(vj * 0.3, 3 * EOK))) : fl(vj * s.price / 100); pSum += pj; if (R.storyYuryu && fr === dec) YG.push({ to: x.who, a: a, f: fj, t: t, v0: vj, paid: pj, sale: true });
+              var pc = DPT && depJ > 0 ? Math.max(0, pj - depJ) : pj;   
+              if (s.unpaid) { RCV.push({ from: fr, to: x.who, t: t, a: pc, asset: a.name }); recv[x.who] -= pj; }   
+              else { var fb = FL.bank[s.items.indexOf(it) + '|' + x.who], bk = fb ? fb.bank : 0;   
+                flow(x.who, t, -pc + bk); flow(fr, t, pc); recv[x.who] -= pj; SPEND[x.who] = (SPEND[x.who] || 0) + Math.max(0, pc - bk); SPT.push({ who: x.who, t: t, a: Math.max(0, pc - bk) }); fxAdd(fr, t, pc, 'sold');
+                if (bk > 0) { if (bk > pc) fxAdd(x.who, t, bk - pc, 'loan'); var rt = (M.loanRate != null ? M.loanRate : 4) / 100; LOANS.push({ who: x.who, a: bk, rate: rt, t0: t, name: a.name + '(' + nm(fr) + '에게 살 때)', ev: curEv, fam: true });
+                  W.push({ lvl: 'ℹ', t: nm(x.who) + ' ' + a.name + ' 살 돈 ' + eok(fb.need) + '(대금' + (pc < pj ? ' − 이어받는 보증금' : '') + ' + 취득세) = 가진 돈 ' + eok(fb.own) + ' + 은행 대출 ' + eok(bk) + '(연 ' + Math.round(rt * 1000) / 10 + '% 이자만 · 원금 = 상속 때 ' + nm(x.who) + ' 채무)', law: '가정 : 가족 매매도 밖에서 살 때와 같은 대출 규칙' }); } }
               var r0 = K.rel(fr, x.who), fam = r0.rel === 'spouse' || r0.rel === 'parent' || r0.rel === 'child' || r0.rel === 'grand';
-              if (pj < vj) { G[k].low = (G[k].low || []); G[k].low.push({ a: a, fmv: vj, price: pj }); }
-              if (isRE(a)) { var aB = A.calc({ kind: isHouse(a) ? 'house' : 'land', area: isHouse(a) && a.big85 ? 86 : 0, cause: 'buy', owner: 'person', metro: '', price: pj, mv: vj, related: r0.rel !== 'other', fam: fam, famProof: true, nH: isHouse(a) ? Math.max(0, houseCnt(x.who, t, true) - 1) : 0, date: dA });   
-                line({ id: 'acqS', tax: '취득세(매매)', who: x.who, t: t, amt: t10(aB), law: '지방세법 §11①7호 · §10의3(특수관계 저가 = 시가인정액)' + (aB.famGift ? ' · §7⑪4호 단서(배우자·직계 저가 → 증여 취득)' : '') + aLaw(x.who, t), note: a.name + ' ' + Math.round(fj * 1000) / 10 + '% · 산 값 ' + eok(pj) + (pj < vj ? '(시가 ' + eok(vj) + ')' : ''), lens: aB.steps, raw: { k: 'acq', r: aB } }); }
+              var lotS = BAS ? basPut(a, x.who, { f: fj, c: fj > 0 ? pj / fj : 0, d: dA }) : null;   
+              if (pj < vj) { G[k].low = (G[k].low || []); G[k].low.push({ a: a, fmv: vj, price: pj, lot: lotS }); }
+              if (isRE(a)) { var aBi = acqSaleIn(a, fj, pj, vj, V, Sd, cnt0, r0, fam, isHouse(a) ? Math.max(0, houseCnt(x.who, t, true) - 1) : 0, dA);   
+                var aB = A.calc(aBi);
+                line({ id: 'acqS', tax: R.storyAcqName && aB.famGift ? '취득세(증여로 봄)' : '취득세(매매)', who: x.who, t: t, amt: t10(aB), law: '지방세법 §11①7호 · §10의3(특수관계 저가 = 시가인정액)' + (aB.famGift ? ' · §7⑪4호 단서(배우자·직계 저가 → 증여 취득)' : '') + aLaw(x.who, t), note: a.name + ' ' + Math.round(fj * 1000) / 10 + '% · 산 값 ' + eok(pj) + (pj < vj ? '(시가 ' + eok(vj) + ')' : ''), lens: aB.steps, raw: { k: 'acq', r: aB } }); }
             } else {
-              G[k].amt += vj; G[k].debt += dj; G[k].items.push({ a: a, f: fj, v: vj, d: dj, how: how });
+              if (R.storyYuryu && fr === dec) YG.push({ to: x.who, a: a, f: fj, t: t, v0: vj, paid: dj });   
+              if (a.kind === 'cash') { fxAdd(fr, t, -vj, 'gave'); fxAdd(x.who, t, vj, 'got'); }   
+              var lotG = null; if (BAS) { var rB = K.rel(fr, x.who), cyOk = !isCo(x.who) && !isCo(fr) && (rB.rel === 'spouse' || ((rB.rel === 'parent' || rB.rel === 'child') && !rB.step) || rB.rel === 'grand') && (isRE(a) || a.kind === 'stock' || a.kind === 'corp'), gs = vj > 0 ? (vj - dj) / vj : 1;
+                if (dj > 0 && gs < 1) basPut(a, x.who, { f: fj * (1 - gs), c: V, d: dA });   
+                if (gs > 0) lotG = basPut(a, x.who, { f: fj * gs, c: V, d: dA, cy: cyOk ? { t0: t, f0: fj * gs, src: lotsT.map(function (l) { return { w: l.f / mf, c: l.c, d: l.d }; }), tax: 0, y: isRE(a) ? 10 : 1 } : null, g101: R.storyEdgeWarn && !cyOk && !isCo(x.who) && !isCo(fr) && (isRE(a) || a.kind === 'stock' || a.kind === 'corp') ? { t0: t, from: fr } : null }); }
+              G[k].amt += vj; G[k].debt += dj; G[k].items.push({ a: a, f: fj, v: vj, d: dj, how: how, lot: lotG });
               if (isRE(a)) {
                 var kd = isHouse(a) ? 'house' : 'land', dOne = houseCnt(fr, t, true) + (isHouse(a) ? 1 : 0) === 1;
                 var aG = A.calc({ kind: kd, area: isHouse(a) && a.big85 ? 86 : 0, cause: 'gift', owner: isCo(x.who) ? 'corp' : 'person', metro: '', adj: !!(isHouse(a) && a.adj), std: Sd, donorOne: dOne, price: V, part: vj - dj, date: dA });
@@ -7336,30 +7524,60 @@ var ISV = (function () {
             }
           });
           
-          if (how === 'burden' && dTot > 0 && isRE(a)) sales.push({ ev: curEv, cnt: cnt0, who: fr, t: t, a: a, sale: dTot, acq: fl(qTot * dTot / Math.max(1, vTot)), whole: V, f: mf, why: '부담부증여 채무분' });
+          if ((how === 'burden' || depGift) && dTot > 0 && isRE(a)) pushSale({ ev: curEv, cnt: cnt0, who: fr, t: t, a: a, sale: dTot, acq: fl(qTot * dTot / Math.max(1, vTot)), acqK: dTot / Math.max(1, vTot), whole: V, f: mf, why: depGift ? '증여 재산의 임대보증금 인수분(부담부증여)' : '부담부증여 채무분' }, lotsT, mf);
           if (how === 'sale') { var pT = s.priceAbs != null || autoLow ? pSum : fl(vTot * s.price / 100), r1 = K.rel(fr, s.to[0].who), th = Math.min(fl(vTot * 0.05), 3 * EOK), unfair = r1.rel !== 'other' && vTot - pT >= th && vTot > pT;
-            sales.push({ ev: curEv, cnt: cnt0, who: fr, t: t, a: a, sale: unfair ? vTot : pT, paidIn: pT, acq: qTot, whole: V, f: mf, why: (s.lab ? s.lab : s.priceAbs != null ? '주식 양도(값 = 현물출자가액)' : autoLow ? '저가양도' : '매매') + (unfair ? '(특수관계 저가 → 양도가액 = 시가 · 소득세법 §101① · 영 §167③)' : '') }); }
+            pushSale({ ev: curEv, cnt: cnt0, who: fr, t: t, a: a, sale: unfair ? vTot : pT, paidIn: pT, acq: qTot, whole: V, f: mf, why: (s.lab ? s.lab : s.priceAbs != null ? '주식 양도(값 = 현물출자가액)' : autoLow ? '저가양도' : '매매') + (unfair ? '(특수관계 저가 → 양도가액 = 시가 · 소득세법 §101① · 영 §167③)' : '') }, lotsT, mf); }
         });
         Object.keys(G).forEach(function (k) { var g0 = G[k]; if (g0.amt > 0) (isCo(g0.who) ? doCorpGift : doGift)(fr, g0.who, t, g0.amt, g0.debt, g0.items); (g0.low || []).forEach(function (lw) { doLow(fr, g0.who, t, lw); }); });
         if (R.corpHoldEst && s.items.some(function (it) { var a = AID[it.asset]; return a && (a.kind === 'corp' || a.kind === 'stock'); }) && s.to.some(function (x) { return !isCo(x.who); }))
           W.push({ lvl: 'ℹ', t: '자녀가 받은 회사·법인 주식의 그 뒤 늘어난 값 = 자녀 것(상속재산 아님 · 10년 안 상속이면 넘긴 날 값으로만 더함) · 받은 뒤 5년 안 개발사업, 형질변경, 인허가, 상장 같은 사유로 값이 오르면 그 오른 몫 증여(§42의3) = 계산 밖', law: '상증법 §13① · §60④ · §42의3①' });
       }
       
+      var GBuy;     function buyGrp(b) { if (b.grp) return String(b.grp); var m = /^(.+)_\d+$/.exec(String(b.id || '')); return m ? m[1] : null; }
       function doBuy(s, t) {
         var b = s.buy, fr = s.from, dA = dAt(M, t); if (!b) return;
-        var a = Object.assign({}, b, { id: b.id, t0: t, acq: b.value, acqDate: dA, owners: [] }); AS.push(a); AID[a.id] = a; own[a.id] = {}; dbt[a.id] = {};
+        
+        if (R.storyLtv > 0 && isRE(b)) { var gk = buyGrp(b), gm = gk ? ss.filter(function (x) { return x.how === 'buy' && x.buy && x.when === t && buyGrp(x.buy) === gk; }) : [];
+          if (gm.length > 1) { GBuy = GBuy || {}; var GBk = gk + '@' + t; if (!GBuy[GBk]) { var bad = null; gm.forEach(function (x) { if (!bad && isRE(x.buy)) { var l0 = ltvChk(x.buy, x.from, t, dA); if (l0) bad = { who: x.from, name: x.buy.name }; } }); GBuy[GBk] = { bad: bad }; }
+            if (GBuy[GBk].bad && !ltvChk(b, fr, t, dA)) { var ob = GBuy[GBk].bad, l1 = { short: 0, lim: Math.floor(b.value * R.storyLtv + 1e-6), loan: b.debt || 0, dep: b.deposit || 0, bank: 0, tax: 0, who: fr, name: b.name, value: b.value, withWho: ob.who, withName: ob.name }; if (curEv) curEv.noBuy = l1;
+              W.push({ lvl: '⚠', t: nm(fr) + ' ' + b.name + ' : 같이 사는 ' + nm(ob.who) + '가 대출 한도 ' + Math.round(R.storyLtv * 100) + '%를 넘어 이 매입 전체를 못 삼 → 계산에서 뺌(유지와 같음)', law: '가정 : 가족 공동 매입은 한 사람이라도 대출 한도를 넘으면 못 삼' }); return; } }
+          var lt = ltvChk(b, fr, t, dA); if (lt) { if (curEv) curEv.noBuy = lt;
+          W.push({ lvl: '⚠', t: nm(fr) + ' ' + b.name + ' : 대출 한도 ' + Math.round(R.storyLtv * 100) + '%를 넘어 못 삼 · 자기 돈 ' + eok(lt.short) + ' 부족(매입가 ' + eok(b.value) + ' × ' + Math.round(R.storyLtv * 100) + '% = ' + eok(lt.lim) + ' < 은행 대출 ' + eok(lt.loan) + (lt.dep ? ' + 임대보증금 ' + eok(lt.dep) : '') + ') → 이 매입은 계산에서 뺌(유지와 같음)', law: '가정 : 대출 한도 = 매입가의 ' + Math.round(R.storyLtv * 100) + '%(은행 대출 + 임대보증금)' }); return; } }
+        var a = Object.assign({}, b, { id: b.id, t0: t, acq: b.value, acqDate: dA, owners: [], buyer: fr, _d0: b.debt || 0 }); AS.push(a); AID[a.id] = a; own[a.id] = {}; dbt[a.id] = {};
         var nH = isHouse(a) ? houseCnt(fr, t, true) : 0, tax = 0;
         if (isRE(a)) { var aq = A.calc({ kind: isHouse(a) ? 'house' : 'land', area: isHouse(a) && a.big85 ? 86 : 0, cause: b.build ? 'new' : 'buy', owner: isCo(fr) ? 'corp' : 'person', metro: isCo(fr) && a.metro ? 'est' : '', adj: !!a.adj, price: a.value, nH: nH, date: dA }); tax = t10(aq);
           line({ id: 'acqBuy', tax: b.build ? '취득세(신축)' : '취득세(매입)', who: fr, t: t, amt: tax, law: b.build ? '지방세법 §11①3호(원시취득 2.8%)' : isHouse(a) ? '지방세법 §11①8호(주택 유상취득)' + (aq.mode && aq.mode !== 'std' && isCo(fr) ? ' · §13의2①1호(법인 주택 중과)' : aq.mode && aq.mode !== 'std' ? ' · §13의2①(다주택 중과 — 1세대 ' + (nH + 1) + '주택' + (a.adj ? ', 조정대상지역' : '') + ')' : nH > 0 ? ' · 1세대 ' + (nH + 1) + '주택' + (a.adj ? '' : ', 조정대상지역 밖') + ' — 중과 아님(§13의2①)' : '') + aLaw(fr, t) : '지방세법 §11①7호나목(유상취득)' + (isCo(fr) && a.metro ? ' · §13②(대도시 법인)' : ''),    note: a.name + ' ' + eok(a.value) + (a.debt ? ' · 대출 ' + eok(a.debt) : ''), lens: aq.steps, raw: { k: 'acq', r: aq } }); }
-        var bf = (R.storyLoan && b.loanAuto) || (R.storyCorpLoan && b.lend && isCo(fr)) ? buyFund(a, b, fr, t, tax) : null;
-        own[a.id][fr] = 1; if (a.debt + a.deposit > 0) dbt[a.id][fr] = 1;
+        var bf = (R.storyLoan && b.loanAuto) || (R.storyCorpLoan && b.lend && isCo(fr)) || impAuto(b, fr) ? buyFund(a, b, fr, t, tax) : null;
+        own[a.id][fr] = 1; if (a.debt + a.deposit > 0) dbt[a.id][fr] = 1; if (DPT) { DPT[a.id] = {}; if (a.deposit > 0) DPT[a.id][fr] = 1; }
+        if (BAS) { BAS[a.id] = {}; BAS[a.id][fr] = [{ f: 1, c: a.value, d: dA, o: true }]; }
         if (R.storyInc && isRE(a) && a.rentY > 0 && !rentEv[a.id]) RENT.push({ a: a, t0: t, R0: a.rentY, i: s.i, auto: true });   
         flow(fr, t, -(a.value - a.debt - a.deposit) - tax + (bf ? bf.lend + bf.shSum : 0));   
       }
       
+      
+      function impAuto(b, fr) { return !!(R.storyLtvImp && R.storyLtv > 0 && R.storyLoan && !b.loanAuto && !(b.lend && R.storyCorpLoan && isCo(fr)) && isRE(b)); }
+      function cashAv(w, t) { var v = 0, g = gCashOf(M) / 100; AS.forEach(function (a) { if (a.kind === 'cash' && (a.t0 || 0) <= t) v += fl(VAL(a, t) * ((own[a.id] || {})[w] || 0)); }); (cash[w] || []).forEach(function (z) { if (z.t <= t) v += z.a * Math.pow(1 + g, t - z.t); }); return Math.max(0, v); }   
+      function ltvChk(b, fr, t, dA) {
+        var a = Object.assign({}, b, { t0: t, acq: b.value, acqDate: dA, buyer: fr }), tax = 0, bank = 0;
+        var aq = A.calc({ kind: isHouse(a) ? 'house' : 'land', area: isHouse(a) && a.big85 ? 86 : 0, cause: b.build ? 'new' : 'buy', owner: isCo(fr) ? 'corp' : 'person', metro: isCo(fr) && a.metro ? 'est' : '', adj: !!a.adj, price: a.value, nH: isHouse(a) ? houseCnt(fr, t, true) : 0, date: dA }); tax = t10(aq);
+        var imp = impAuto(b, fr), ex = {}; function left(w) { var f = fundAt(w, t); if (f == null && imp) return Math.max(0, cashAv(w, t) - (ex[w] || 0)); return f == null ? 0 : Math.max(0, f - spentTo(w, t) - (ex[w] || 0)); }
+        var auto = (R.storyLoan && b.loanAuto) || (R.storyCorpLoan && b.lend && isCo(fr)) || imp;
+        if (auto) { var need0 = Math.max(0, a.value + tax - a.debt - a.deposit), need = need0;
+          if (b.lend && R.storyCorpLoan && isCo(fr)) { var cp = M._P[fr], lf = b.lend.from, hs = (cp && cp.holders) || [];
+            var HL = hs.map(function (h) { var r = h.who === lf ? { rel: 'self' } : K.rel(lf, h.who), q = M._P[h.who], mn = ((q && q.age) || 0) + t < MINOR_AGE;
+              return { ratio: h.pct / 100, rel: h.who === lf ? 'self' : r.rel === 'spouse' ? 'spouse' : r.rel === 'parent' ? (mn ? 'minorChild' : 'adultChild') : r.rel === 'grand' ? (r.skip ? (mn ? 'minorGrand' : 'adultGrand') : (mn ? 'minorChild' : 'adultChild')) : r.rel === 'child' ? 'parent' : r.rel === 'relative' ? 'relative' : 'other' }; });
+            var cl = T.corpLoan({ amount: 0, holders: HL }), lim = isFinite(cl.cap) ? Math.floor(cl.cap) : Infinity;
+            var L = b.lend.amt != null ? b.lend.amt : Math.min(left(lf), lim); L = Math.max(0, Math.min(L, need)); need -= L; ex[lf] = (ex[lf] || 0) + L;
+            var cu = Math.min(left(fr), need); need -= cu; ex[fr] = (ex[fr] || 0) + cu;
+            hs.forEach(function (h) { if (!(need > 0)) return; var c = Math.min(left(h.who), Math.round(need0 * h.pct / 100), need); if (c > 0) { need -= c; ex[h.who] = (ex[h.who] || 0) + c; } });
+          } else need -= Math.min(left(fr), need);
+          bank = Math.max(0, Math.round(need)); }
+        var lm = Math.floor(a.value * R.storyLtv + 1e-6) , loan = (a.debt || 0) + bank, tot = loan + (a.deposit || 0);
+        return tot > lm ? { short: tot - lm, lim: lm, loan: loan, dep: a.deposit || 0, bank: bank, tax: tax, who: fr, name: b.name, value: a.value } : null;
+      }
       function buyFund(a, b, fr, t, tax) {
         var need = Math.max(0, a.value + tax - a.debt - a.deposit), rate = (M.loanRate != null ? M.loanRate : 4) / 100, o = { need: need, lend: 0, own: 0, sh: [], shSum: 0, bank: 0, rate: rate, who: fr };
-        function left(w) { var f = fundAt(w, t); return f == null ? 0 : Math.max(0, f - spentTo(w, t)); }
+        var imp = impAuto(b, fr); function left(w) { var f = fundAt(w, t); if (f == null && imp) return cashAv(w, t); return f == null ? 0 : Math.max(0, f - spentTo(w, t)); }
         if (b.lend && R.storyCorpLoan && isCo(fr)) {
           var cp = M._P[fr], lf = b.lend.from, hs = (cp && cp.holders) || [];
           var HL = hs.map(function (h) { var r = h.who === lf ? { rel: 'self' } : K.rel(lf, h.who), q = M._P[h.who], mn = ((q && q.age) || 0) + t < MINOR_AGE;
@@ -7390,37 +7608,42 @@ var ISV = (function () {
       function doSell(s, t) {
         var fr = s.from;
         s.items.forEach(function (it) { var a = AID[it.asset]; if (!a) return; var f0 = own[a.id][fr] || 0; if (!(f0 > 1e-9)) { W.push({ lvl: '⚠', t: nm(fr) + '에게 ' + a.name + ' 지분이 없어 팔기 문장은 건너뜀', law: '' }); return; }
-          var cnt0 = houseCnt(fr, t), mf = f0 * it.pct / 100, V = VAL(a, t), vT = fl(V * mf), pT = s.won != null ? fl(s.won * it.pct / 100) : vT, df0 = dbt[a.id][fr] || 0, dm = df0 * mf / f0, dv = fl((a.debt + a.deposit) * dm);
-          own[a.id][fr] = Math.max(0, f0 - mf); if (own[a.id][fr] < 1e-9) own[a.id][fr] = 0; dbt[a.id][fr] = Math.max(0, df0 - dm); if (a.dyn) disp(a, fr, mf, t);
-          sales.push({ ev: curEv, cnt: cnt0, who: fr, t: t, a: a, sale: pT, paidIn: pT, acq: a.acq != null ? fl(a.acq * mf) : 0, whole: V, f: mf, why: '남에게 양도' });
-          flow(fr, t, pT - dv); });
+          var cnt0 = houseCnt(fr, t), mf = f0 * it.pct / 100, V = VAL(a, t), vT = fl(V * mf), pT = s.won != null ? fl(s.won * it.pct / 100) : vT, df0 = dbt[a.id][fr] || 0, dm = df0 * mf / f0, dpm = dpOf(a, fr) * mf / f0, dv = oweV(a, dm, dpm);
+          own[a.id][fr] = Math.max(0, f0 - mf); if (own[a.id][fr] < 1e-9) own[a.id][fr] = 0; dbt[a.id][fr] = Math.max(0, df0 - dm); dpMove(a, fr, null, dpm); if (a.dyn) disp(a, fr, mf, t);
+          var lotsS = basTake(a, fr, mf);
+          pushSale({ ev: curEv, cnt: cnt0, who: fr, t: t, a: a, sale: pT, paidIn: pT, acq: lotsS ? basCost(lotsS) : a.acq != null ? fl(a.acq * mf) : 0, whole: V, f: mf, why: '남에게 양도' }, lotsS, mf);
+          flow(fr, t, pT - dv); fxAdd(fr, t, pT - dv, 'sold'); });
       }
       
       function doRent(s, t) { s.items.forEach(function (it) { var a = AID[it.asset]; if (a && isRE(a) && s.rent > 0) RENT.push({ a: a, t0: t, R0: s.rent * it.pct / 100, i: s.i }); }); }
-      function rentAt(st, t) { var o = {}; RENT.forEach(function (r) { if (r.t0 > t) return; var R0 = grow(r.R0, M.gProp, t - r.t0), sh = st[r.a.id] || {}; Object.keys(sh).forEach(function (w) { var f = sh[w]; if (f > 1e-9 && w !== '@out') { var z = o[w] = o[w] || { gross: 0, house: 0, items: [] }; z.gross += fl(R0 * f); if (isHouse(r.a)) z.house += fl(R0 * f); z.items.push(r.a.name); } }); }); return o; }
-      function expRate(z) { if (!ER) return 0; var c = z.house >= z.gross / 2 ? '701102' : '701201', e = ER.get(c); if (!e) return 0; return (z.gross < 24e6 ? e.simple : e.std) / 100; }
+      function rentAt(st, t) { var o = {}; RENT.forEach(function (r) { if (r.t0 > t) return; var R0 = grow(r.R0, M.gRent != null ? M.gRent : M.gProp, t - r.t0), sh = st[r.a.id] || {}; Object.keys(sh).forEach(function (w) { var f = sh[w]; if (f > 1e-9 && w !== '@out') { var z = o[w] = o[w] || { gross: 0, house: 0, items: [] }; z.gross += fl(R0 * f); if (isHouse(r.a)) z.house += fl(R0 * f); z.items.push(r.a.name); } }); }); return o; }
+      function prevG(w, t) { if (!R.storyErPrev || !(t > 0) || !hist[t - 1]) return undefined; var z = rentAt(hist[t - 1], t - 1)[w]; return z ? z.gross : 0; }
+      function expRate(z, co, pg) { if (!ER) return 0; var c = z.house >= z.gross / 2 ? '701102' : '701201', e = ER.get(c); if (!e) return 0;
+        if (R.storyErPrev && !co && pg !== undefined) return ((pg === 0 || pg < 24e6) && z.gross < 75e6 ? e.simple : R.storyErHalf && pg >= 75e6 ? e.std / 2 : e.std) / 100;
+        return (z.gross < 24e6 ? e.simple : R.storyErHalf && !co && z.gross >= 75e6 ? e.std / 2 : e.std) / 100; }   
       
       function doIncorp(s, t, mix) {
         var fr = s.from, dA = dAt(M, t), cid = 'C' + s.i, its = s.items.map(function (it) { return { a: AID[it.asset], pct: it.pct }; }).filter(function (x) { return x.a && isRE(x.a) && (own[x.a.id][fr] || 0) > 1e-9; });
         if (!its.length || isCo(fr)) { W.push({ lvl: '⚠', t: nm(fr) + ' 현물출자 = 넘길 부동산 지분이 없어 건너뜀', law: '' }); return; }
         var E = ENT[cid] = { id: cid, name: '새 법인(' + its.map(function (x) { return x.a.name; }).join(', ') + ')', founder: fr, t0: t, costs: 0, prem: 1, defer: 0, disp: 0, paid: false, rel57: false, claw: 0, cap: 0, house: false };
         var heavy = false, mfgEx = false, capV = 0, acqT = 0, rel57 = false, cutAll = 0, cutE = 0, cutN = 0;
-        var cntI = houseCnt(fr, t); its.forEach(function (x) { var a = x.a, f0 = own[a.id][fr], mf = f0 * x.pct / 100, df0 = dbt[a.id][fr] || 0, dm = df0 * mf / f0, V = fl(VAL(a, t) * mf), dv = fl((a.debt + a.deposit) * dm);
-          own[a.id][fr] = Math.max(0, f0 - mf); if (own[a.id][fr] < 1e-9) own[a.id][fr] = 0; own[a.id][cid] = (own[a.id][cid] || 0) + mf; dbt[a.id][fr] = Math.max(0, df0 - dm); dbt[a.id][cid] = (dbt[a.id][cid] || 0) + dm;
+        var cntI = houseCnt(fr, t); its.forEach(function (x) { var a = x.a, f0 = own[a.id][fr], mf = f0 * x.pct / 100, df0 = dbt[a.id][fr] || 0, dm = df0 * mf / f0, dpm = dpOf(a, fr) * mf / f0, V = fl(VAL(a, t) * mf), dv = oweV(a, dm, dpm);
+          own[a.id][fr] = Math.max(0, f0 - mf); if (own[a.id][fr] < 1e-9) own[a.id][fr] = 0; own[a.id][cid] = (own[a.id][cid] || 0) + mf; dbt[a.id][fr] = Math.max(0, df0 - dm); dbt[a.id][cid] = (dbt[a.id][cid] || 0) + dm; dpMove(a, fr, cid, dpm);
+          var lotsI = basTake(a, fr, mf), qI = lotsI ? basCost(lotsI) : a.acq != null ? fl(a.acq * mf) : 0; if (BAS) basPut(a, cid, { f: mf, c: VAL(a, t), d: dA });   
           var mfg = a.biz === 'mfg', hv = !!a.metro && !mfg; heavy = heavy || hv; mfgEx = mfgEx || (!!a.metro && mfg);
           var aq = A.calc({ kind: isHouse(a) ? 'house' : 'land', area: isHouse(a) && a.big85 ? 86 : 0, cause: 'buy', owner: 'corp', metro: hv ? 'est' : '', price: V, date: dA });   
           var r57 = a.biz !== 'rent' && dA <= R.relief57To, cut = r57 ? fl(aq.acq * R.relief57) : 0, cE = r57 ? fl(aq.edu * R.relief57) : 0, cN = fl(cut * 0.2), tx = aq.total - cut - cE + cN;
           rel57 = rel57 || r57; cutAll += cut; cutE += cE; cutN += cN; acqT += tx; capV += Math.max(0, V - dv); E.house = E.house || isHouse(a);
           line({ id: 'acqC', tax: '취득세(현물출자 · 법인)', who: cid, t: t, amt: tx, law: (isHouse(a) ? '지방세법 §13의2①1호(법인 주택 중과) · ' : '') + '지방세법 §11①7호나목' + (hv ? ' · §13②1호(대도시 설립 법인 · 영 §27③)' : mfg && a.metro ? ' · §13② 단서(영 §26①10호)' : '') + (r57 ? ' · 지특법 §57의2④ 50% 경감' : ' · 지특법 §57의2④(부동산 임대 및 공급업 제외 → 감면 없음)'), note: a.name + ' ' + Math.round(mf * 1000) / 10 + '% 시가 ' + eok(V) + (a.metroSet ? '' : ' · 대도시 여부 모름 → 대도시(중과 쪽)'), lens: aq.steps, raw: { k: 'acq', r: aq } });
           
-          if (isHouse(a)) sales.push({ ev: curEv, cnt: cntI, who: fr, t: t, a: a, sale: V, paidIn: V, acq: a.acq != null ? fl(a.acq * mf) : 0, whole: VAL(a, t), f: mf, why: '현물출자(주택 · 이월과세 제외 조특법 §32① 단서)' });
-          else { var c1 = cgtOne({ a: a, t: t, sale: V, acq: a.acq != null ? fl(a.acq * mf) : 0, whole: VAL(a, t), who: fr }); E.defer += c1.tax;
+          if (isHouse(a)) pushSale({ ev: curEv, cnt: cntI, who: fr, t: t, a: a, sale: V, paidIn: V, acq: qI, whole: VAL(a, t), f: mf, why: '현물출자(주택 · 이월과세 제외 조특법 §32① 단서)' }, lotsI, mf);
+          else { var c1 = cgtOne(lotsI ? { a: a, t: t, sale: V, acq: qI, whole: VAL(a, t), who: fr, f: mf, bd: lotsI[0].d, lo: !!lotsI[0].o, cy: lotsI.length === 1 ? lotsI[0].cy : null } : { a: a, t: t, sale: V, acq: qI, whole: VAL(a, t), who: fr }); E.defer += c1.tax;
             line({ id: 'deferRef', tax: '양도세 이월과세(참고)', who: fr, t: t, amt: c1.tax, ref: true, law: '조특법 §32①⑤ · 소득세법 §88 1호(현물출자 = 양도)', note: a.name + ' 이월과세액 = 법인이 나중에 팔 때 냄(합계에 안 넣음 · 주식 평가에서도 안 뺌) · 설립 5년 안 대표가 주식 50% 이상 처분하면 대표가 바로 냄', lens: c1.steps, raw: { k: 'cgt', X: c1.X } }); } });
         var rg = regTax(capV, heavy); line({ id: 'regC', tax: '등록면허세(법인설립)', who: cid, t: t, amt: fl(rg.total), law: rg.law, note: '자본금 = 순자산 ' + eok(capV) });
         E.costs = acqT + fl(rg.total); E.cap = capV; E.rel57 = rel57; E.claw = rel57 ? cutAll + cutE - cutN : 0;
         E.prem = its.some(function (x) { return x.a.biz === 'rent' || !x.a.biz; }) ? 1 + R.premium : 1;   
-        flow(fr, t, -E.costs);   
-        var SH = { id: 'S' + s.i, kind: 'corp', name: E.name + ' 주식', dyn: cid, value: 0, acq: capV, acqDate: dA, owners: [], sme: false, t0: t }; AS.push(SH); AID[SH.id] = SH; own[SH.id] = {}; own[SH.id][fr] = 1; dbt[SH.id] = {};
+        if (!R.storyNetOnce) flow(fr, t, -E.costs);   
+        var SH = { id: 'S' + s.i, kind: 'corp', name: E.name + ' 주식', dyn: cid, value: 0, acq: capV, acqDate: dA, owners: [], sme: false, t0: t }; AS.push(SH); AID[SH.id] = SH; own[SH.id] = {}; own[SH.id][fr] = 1; dbt[SH.id] = {}; if (DPT) DPT[SH.id] = {}; if (BAS) { BAS[SH.id] = {}; BAS[SH.id][fr] = [{ f: 1, c: capV, d: dA, o: true }]; }
         E.share = SH.id; var P0 = capV;   
         var mkt = !!R.mixMarket && !s.priceSet;   
         var V0 = NAV(cid, t), info = MIX[s.i] = { cid: cid, P0: P0, V0: V0, mkt: mkt, mix: mix, t0: t, cash: 0, steps: [], house: E.house, defer: 0, to: s.to.map(function (x) { return x.who; }) };
@@ -7444,24 +7667,28 @@ var ISV = (function () {
           if (E.claw > 0) line({ id: 'acqClaw', tax: '취득세(감면 추징)', who: E.id, t: t, amt: E.claw, law: '지특법 §57의2④ 단서 · 조특령 §29⑦', note: '설립 5년 안 주식 50% 이상 처분 → 경감 취득세 추징' }); } }
       
       
-      function in10(g, t, dt) { if (g.pd || dt) { var gd = g.pd || dAt(M, g.t), cd = dt || dAt(M, t); return gd > addY(cd, -10) && gd <= cd; } return g.t > t - 10 + 1e-9 && g.t <= t; }
+      function in10(g, t, dt) { if (g.pd || dt) { var gd = g.pd || dAt(M, g.t), cd = dt || dAt(M, t); return (R.storyIn10Eq && g.pd && (dt || t === 0) ? gd >= addY(cd, -10) : gd > addY(cd, -10)) && gd <= cd; }    return g.t > t - 10 + 1e-9 && g.t <= t; }
       
       function px45(fr, who, t) { var q = gOpts(fr, who, t), o = q.o; return o.prior > 0 ? { prior: o.prior, priorTax: o.priorTax, priorDed: o.priorDed || 0, priorSur: o.priorSurcharge, priorGross: o.priorGross, usedDed: o.usedDed || 0 } : { prior: 0, usedDed: o.usedDed || 0 }; }
       function gOpts(fr, to, t, dt) {
         var r = K.rel(fr, to, dt), p = M._P[to], key = relKey(r), grp = [fr]; if ((r.rel === 'parent' || r.rel === 'grand') && !r.step && K.spouseOf(fr)) grp.push(K.spouseOf(fr));
-        var pr = gifts.filter(function (g) { return !g.sp && g.to === to && in10(g, t, dt) && grp.indexOf(g.from) >= 0; });   
+        var pr = gifts.filter(function (g) { return !g.sp && g.to === to && in10(g, t, dt) && grp.indexOf(g.from) >= 0; });
+        if (R.storyEdgeWarn) EW = EW || {};
+        if (R.storyEdgeWarn && !dt && gifts.some(function (g) { return !g.sp && !g.pd && g.to === to && grp.indexOf(g.from) >= 0 && Math.abs(g.t - (t - 10)) < 1e-9; }) && !EW['s|' + to + '|' + t + '|' + grp.join()]) { EW['s|' + to + '|' + t + '|' + grp.join()] = 1; W.push({ lvl: '⚠', t: nm(to) + ' ' + (t ? t + '년 뒤' : '올해') + ' 증여 = 앞 증여 뒤 딱 10년 되는 해 → 이 계산은 10년 + 1일 뒤로 봄(합산 안 함) · 하루라도 이르면 앞 증여와 합산', law: '상증법 §47②' }); }   
         var ot = gifts.filter(function (g) { return !g.sp && g.to === to && in10(g, t, dt) && grp.indexOf(g.from) < 0 && g.key === key; });
         var o = { rel: r.rel, minor: (p.age + t) < MINOR_AGE, doneeAge: p.age + t, date: dt || dAt(M, t) };
         if (r.rel === 'grand') o.skip = !!r.skip;
         if (!p.res) o.dedKey = 'other';
         var pSum = pr.reduce(function (a, g) { return a + g.gross; }, 0);
-        if (pSum > 0) { o.prior = pSum; o.priorTax = pr.reduce(function (a, g) { return a + Math.max(0, g.res.calculatedTax - (g.res.prepaidTax || 0)); }, 0);    o.priorDed = pr.reduce(function (a, g) { return a + g.dedUsed; }, 0); if (o.skip) o.priorSurcharge = pr.reduce(function (a, g) { return a + (g.res.genSkipSurcharge || 0); }, 0); o.priorGross = pr.reduce(function (a, g) { return a + g.amt; }, 0); }
+        if (pSum > 0) { o.prior = pSum; o.priorTax = pr.reduce(function (a, g) { return a + Math.max(0, g.res.calculatedTax - (g.res.prepaidTax || 0)); }, 0);    o.priorDed = pr.reduce(function (a, g) { return a + g.dedUsed; }, 0); if (o.skip) o.priorSurcharge = pr.reduce(function (a, g) { return a + (g.res.genSkipSurcharge || 0); }, 0); o.priorGross = pr.reduce(function (a, g) { return a + g.amt; }, 0);
+          var mbS = pr.reduce(function (a, g) { return a + (g.mbUsed || 0); }, 0); if (mbS > 0) { var MBL = (typeof G !== 'undefined' && G && G.R && G.R.giftDed && G.R.giftDed.marriageBirth) || 1 * EOK; o.marriage = true; o.marriageUsed = Math.max(0, MBL - mbS); } }   
         var used = ot.reduce(function (a, g) { return a + g.dedUsed; }, 0); if (used > 0) o.usedDed = used;
         return { o: o, r: r, key: key, nPrior: pr.length };
       }
       function doGift(fr, to, t, amt, debt, items) {
         if (R.storyBiz && items.length && items.every(function (x) { return x.how === 'biz' && x.a.bizGift; })) return doBizGift(fr, to, t, amt, debt, items);
         var q = gOpts(fr, to, t), res = T.gift(Object.assign({ amount: amt, debt: debt }, q.o)), gross = Math.max(0, amt - debt);
+        if (BAS) items.forEach(function (x) { if (x.lot && x.lot.cy) x.lot.cy.tax = (res.calculatedTax || 0) * Math.max(0, x.v - x.d) / Math.max(1, res.taxableTotal || gross); });   
         var dedUsed = Math.max(0, Math.min(res.deductionGeneral, res.taxableTotal) - (q.o.priorDed || 0) * (res.priorGifts > 0 ? 1 : 0));
         gifts.push({ from: fr, to: to, t: t, amt: amt, gross: gross, debt: debt, res: res, key: q.key, dedUsed: Math.max(0, dedUsed), rel: q.r.rel });
         var what = items.map(function (x) { return x.a.name + ' ' + Math.round(x.f * 1000) / 10 + '%'; }).join(', ');
@@ -7504,21 +7731,29 @@ var ISV = (function () {
       }
       function doLow(fr, to, t, lw) {
         var q = gOpts(fr, to, t), lg = T.lowGift({ fmv: lw.fmv, price: lw.price, related: q.r.rel !== 'other' }, q.o);
+        if (lg.tax && BAS && lw.lot && lw.lot.f > 0) lw.lot.c += lg.b.value / lw.lot.f;   
         if (lg.tax) { gifts.push({ from: fr, to: to, t: t, amt: lg.b.value, gross: lg.b.value, debt: 0, res: lg.tax, key: q.key, dedUsed: Math.max(0, Math.min(lg.tax.deductionGeneral, lg.tax.taxableTotal) - (q.o.priorDed || 0) * (lg.tax.priorGifts > 0 ? 1 : 0)), rel: q.r.rel, low: true });
           line({ id: 'giftLow', tax: '증여세(저가 양수)', who: to, from: fr, t: t, amt: lg.payable10, law: '상증법 §35① · 상증령 §26②', note: lw.a.name + ' 시가 ' + eok(lw.fmv) + ' − 산 값 ' + eok(lw.price) + ' − MIN(시가 30%, 3억) = 증여재산가액 ' + eok(lg.b.value), lens: lg.tax.lines, raw: { k: 'gift', r: lg.tax } }); }
         else W.push({ lvl: 'ℹ', t: lw.a.name + ' 저가 매매 차액 ' + eok(lw.fmv - lw.price) + ' < MIN(시가 30%, 3억) → 산 사람 증여세 없음', law: '상증법 §35① · 상증령 §26②' });
       }
       
       function cgtOne(x) {
-        var a = x.a, sd = dAt(M, x.t), hold = yrs(a.acqDate, sd);
-        if (a.kind === 'stock' || a.kind === 'corp') { var sc = stockCGT({ price: x.sale, acq: x.acq, sme: a.sme, hold: hold }); return { tax: sc.total, sep: sc.total, stock: true, r: sc, steps: [{ n: '양도가액', v: sc.price }, { n: '− 취득가액', v: sc.acq }, { n: '− 증권거래세(양도비)', v: sc.stt, law: '증권거래세법 §8 · 소득세법 §97①3호' }, { n: '= 과세표준(기본공제 250만 뺌)', v: sc.base, law: '소득세법 §103①' }, { n: '× 세율 ' + sc.rate + '%', v: sc.tax, law: '소득세법 §104①11호' }, { n: '+ 지방소득세 10%', v: sc.local, law: '지방세법 §103의3' }, { n: '= 합계(증권거래세 포함)', v: sc.total }], note: '비상장주식 양도세(소득세법 §104①11호) + 증권거래세' }; }
-        if (isHouse(a)) { var res = Math.max(0, a.hRes || 0), X = { kind: 'house', sale: Math.round(x.sale), acq: Math.round(x.acq), exp: 0, acqDate: a.acqDate, saleDate: sd, count: Math.max(1, x.cnt != null ? x.cnt : houseCnt(x.who, x.t)), temp2: false, resY: Math.floor(res), resM: Math.min(11, Math.round((res % 1) * 12)), adjSale: !!a.adj, adjAcq: false, whole: Math.round(x.whole), efile: true, unreg: false, transit: false };
+        
+        if (BAS && x.cy && !x._nc && x.t - x.cy.t0 < x.cy.y) {
+          var B0 = cgtOne(Object.assign({}, x, { _nc: 1 })), sc = x.cy.src, dA0 = sc.reduce(function (m, l) { return l.d < m ? l.d : m; }, sc[0].d), k0 = x.acqK != null ? x.acqK : 1, f1 = x.f != null ? x.f : x.cy.f0;
+          var cA = fl(sc.reduce(function (s0, l) { return s0 + l.c * l.w; }, 0) * f1 * k0), ex = Math.min(Math.max(0, x.sale - cA), fl((x.cy.tax || 0) * (x.cy.f0 > 0 ? f1 / x.cy.f0 : 0) * k0));
+          var A0 = cgtOne(Object.assign({}, x, { _nc: 1, acq: cA, bd: dA0, exp: ex, lo: false })), exA = !!(A0.r && (A0.r.exempt || A0.r.hi));   
+          if (!exA && A0.tax >= B0.tax) { A0.note += ' · 이월과세(소득세법 §97의2① · 받은 지 ' + (x.t - x.cy.t0) + '년 · 취득가액 = 준 사람 것 ' + eok(cA) + ', 증여세 상당액 ' + eok(ex) + ' 필요경비 · 안 했다면 ' + eok(B0.tax) + ')'; A0.carry = { acq: cA, exp: ex, alt: B0.tax }; return A0; }
+          B0.note += exA ? ' · 이월과세 안 함(§97의2②2호 — 적용하면 1세대 1주택' + (A0.r.hi ? ' 고가주택 양도' : ' 비과세') + ') · 취득가액 = 받은 날 값' : ' · 이월과세 안 함(§97의2②3호 — 적용한 세액 ' + eok(A0.tax) + '이 더 적음) · 취득가액 = 받은 날 값'; return B0; }
+        var a = x.a, sd = dAt(M, x.t), aD = BAS && x.bd ? x.bd : a.acqDate, hold = yrs(aD, sd), xp = BAS && x.exp > 0 ? Math.round(x.exp) : 0;
+        if (a.kind === 'stock' || a.kind === 'corp') { var sc = stockCGT({ price: x.sale, acq: x.acq + xp, sme: a.sme, hold: hold }); return { tax: sc.total, sep: sc.total, stock: true, r: sc, steps: [{ n: '양도가액', v: sc.price }, { n: '− 취득가액', v: sc.acq }, { n: '− 증권거래세(양도비)', v: sc.stt, law: '증권거래세법 §8 · 소득세법 §97①3호' }, { n: '= 과세표준(기본공제 250만 뺌)', v: sc.base, law: '소득세법 §103①' }, { n: '× 세율 ' + sc.rate + '%', v: sc.tax, law: '소득세법 §104①11호' }, { n: '+ 지방소득세 10%', v: sc.local, law: '지방세법 §103의3' }, { n: '= 합계(증권거래세 포함)', v: sc.total }], note: '비상장주식 양도세(소득세법 §104①11호) + 증권거래세' }; }
+        if (isHouse(a)) { var res = BAS && x.lo === false ? 0 : Math.max(0, a.hRes || 0) + (R.storyHRent && a.live ? Math.max(0, x.t - (a.t0 || 0)) : 0),    X = { kind: 'house', sale: Math.round(x.sale), acq: Math.round(x.acq), exp: xp, acqDate: aD, saleDate: sd,    count: Math.max(1, x.cnt != null ? x.cnt : houseCnt(x.who, x.t)), temp2: false, resY: Math.floor(res), resM: Math.min(11, Math.round((res % 1) * 12)), adjSale: !!a.adj, adjAcq: false, whole: Math.round(x.whole), efile: true, unreg: false, transit: false };
           var o = HX.calc(X); if (o.err && o.err.length) return { tax: 0, err: [].concat(o.err).join(', ') }; var r = o.res || {};
           return { tax: Math.max(0, +r.natPay || 0) + Math.max(0, +r.loc || 0), income: +r.income || 0, k: (r.rate && r.rate.k) || 'b', bd: r.bdReform ? Math.max(0, (r.bdAmt || 0) - HX.R.basicDed) : 0, X: X, r: r, steps: o.steps, note: '주택 양도세 엔진(HTX) · 세대 ' + X.count + '주택' + (r.exempt ? ' · 1세대1주택 비과세' : '') };
         }
-        var cq = Q.calc({ transfer: x.sale, acq: x.acq, hold: hold }), cT = fl(cq.tax), Xl = { kind: 'land', sale: Math.round(x.sale), acq: Math.round(x.acq), exp: 0, acqDate: a.acqDate, saleDate: sd, efile: false };
+        var cq = Q.calc({ transfer: x.sale, acq: x.acq + xp, hold: hold }), cT = fl(cq.tax), Xl = { kind: 'land', sale: Math.round(x.sale), acq: Math.round(x.acq), exp: xp, acqDate: aD, saleDate: sd, efile: false };
         var oh = HX.calc(Xl), rh = (oh && oh.res) || {};
-        return { tax: cT + fl(cT * 0.1), income: +rh.income || 0, k: (rh.rate && rh.rate.k) || 'b', X: Xl, r: cq, steps: [{ n: '양도가액', v: Math.round(x.sale), law: '소득세법 §96' }, { n: '− 취득가액', v: Math.round(x.acq), law: '§97' }, { n: '= 양도차익', v: cq.gain, law: '§95①' }, { n: '− 장기보유특별공제 ' + cq.ltdRate + '%(보유 ' + hold + '년)', v: cq.ltdAmt, law: '§95② 표1' }, { n: '= 과세표준(기본공제 250만 뺌)', v: cq.base, law: '§92② · §103①' }, { n: '× ' + cq.rate + '% − 누진공제', v: cq.deduct, law: cq.shortTerm ? '§104①2·3호' : '§55①' }, { n: '= 양도소득세', v: cT }, { n: '+ 지방소득세 10%', v: fl(cT * 0.1), law: '지방세법 §103의3' }], note: '양도세 엔진(CGT · 표1 장특 · 기본세율) + 지방소득세 10%' };
+        return { tax: cT + fl(cT * 0.1), income: +rh.income || 0, k: (rh.rate && rh.rate.k) || 'b', X: Xl, r: cq, steps: [{ n: '양도가액', v: Math.round(x.sale), law: '소득세법 §96' }, { n: '− 취득가액', v: Math.round(x.acq), law: '§97' }].concat(xp > 0 ? [{ n: '− 증여세 상당액(필요경비)', v: xp, law: '§97의2①3호' }] : []).concat([{ n: '= 양도차익', v: cq.gain, law: '§95①' }, { n: '− 장기보유특별공제 ' + cq.ltdRate + '%(보유 ' + hold + '년)', v: cq.ltdAmt, law: '§95② 표1' }, { n: '= 과세표준(기본공제 250만 뺌)', v: cq.base, law: '§92② · §103①' }, { n: '× ' + cq.rate + '% − 누진공제', v: cq.deduct, law: cq.shortTerm ? '§104①2·3호' : '§55①' }, { n: '= 양도소득세', v: cT }, { n: '+ 지방소득세 10%', v: fl(cT * 0.1), law: '지방세법 §103의3' }]), note: '양도세 엔진(CGT · 표1 장특 · 기본세율) + 지방소득세 10%' };
       }
       var byPY = {};
       sales.forEach(function (x) { var k = x.who + '|' + x.t; (byPY[k] = byPY[k] || []).push(x); });
@@ -7543,30 +7778,58 @@ var ISV = (function () {
       });
       curEv = null;
       
+      
+      function hOwn(h, k, st, t) { var sh = st[h.id] || {}, f = sh[k] || 0, mx = 0; Object.keys(sh).forEach(function (x) { if (x !== '@out' && sh[x] > mx) mx = sh[x]; }); if (f >= mx - 1e-9) return true;
+        if (h.price > R.houseOneLim && f > 0.3 + 1e-9) return true; var a = AID[h.id], rr = 0; RENT.forEach(function (r) { if (r.a === a && r.t0 <= t) rr += grow(r.R0, M.gRent != null ? M.gRent : M.gProp, t - r.t0); }); return fl(rr * f) >= 6e6; }
       function yearTax(st, t) {
         var byP = {}, out = { hold: {}, prop: {}, jbs: {}, one: {}, rtx: {}, rinc: {}, gbr: {}, gbrW: {}, sum: { hold: 0, prop: 0, jbs: 0, rtx: 0, gbr: 0 } };   
         AS.forEach(function (a) { if (!isRE(a) || !st[a.id] || (a.t0 || 0) > t) return; var Pv = STD(a, t); Object.keys(st[a.id]).forEach(function (w) { var f = st[a.id][w]; if (!(f > 1e-9) || w === '@out') return; var b = byP[w] = byP[w] || { h: [], comb: 0, sep: 0, bldg: 0 };
           if (isHouse(a)) b.h.push({ price: Pv, share: Math.min(1, f), id: a.id }); else if (a.kind === 'land') b.comb += Pv * f; else { b.sep += Pv * M.landR * f; b.bldg += Pv * (1 - M.landR) * f; } }); });
-        var yr = JBSM.lawOn() ? Math.min(2030, 2026 + t) : 2026;
+        var yr = JBSM.lawOn() ? (R.storyJbs && R.storyJbsReal ? taxYr(t) : Math.min(R.storyJbs ? 2028 : 2030, taxYr(t))) : 2026, JP = {}; curTY = JBSM.lawOn() ? taxYr(t) : 2026;
         Object.keys(byP).forEach(function (w) { var b = byP[w], p = M._P[w], co = isCo(w), sp = K.spouseOf(w), spH = sp && byP[sp] && byP[sp].h.length, one = !co && b.h.length === 1 && b.h[0].share >= 1 - 1e-9 && !spH && p && p.res && !jOther(w, t, byP);   
+          if (R.storyJbs && !co && p) {   
+            var hj = b.h.length ? jbsP(w, b, p, sp, one, t, yr, byP, JP) : { v: 0, j: 0, one: false }, lj = { v: 0, j: 0 };
+            if (b.comb || b.sep || b.bldg) { var lk = 'L' + JSON.stringify([Math.round(b.comb), Math.round(b.sep), Math.round(b.bldg), yr]); lj = hc[lk]; if (lj === undefined) { var lv = 0, lb = 0; try { var rL = JBSM.land({ comb: b.comb, sep: b.sep, bldg: b.bldg }, yr); lv = rL.hold; lb = rL.pay || 0; } catch (e) { lv = 0; lb = 0; } lv = Math.max(0, fl(lv)); lb = Math.min(lv, Math.max(0, fl(lb))); hc[lk] = lj = { v: lv, j: lb }; } }
+            var vJ = hj.v + lj.v, jJ = hj.j + lj.j; out.hold[w] = vJ; out.jbs[w] = jJ; out.prop[w] = vJ - jJ; out.one[w] = !!hj.one; if (hj.joint) (out.joint = out.joint || {})[w] = hj.joint; out.sum.hold += vJ; out.sum.jbs += jJ; out.sum.prop += vJ - jJ; return; }
           var key = JSON.stringify([b.h.map(function (h) { return [h.price, Math.round(h.share * 1e6)]; }), Math.round(b.comb), Math.round(b.sep), Math.round(b.bldg), one, yr, co]), hv = hc[key], v;
           if (hv === undefined) { v = 0; var jb = 0; try { if (b.h.length) { var r1 = JBSM.calc0({ owner: co ? '법인' : '개인', one: one, houses: b.h.map(function (h) { return { price: h.price, share: h.share }; }) }, yr); v += r1.hold.total; jb += r1.pay || 0; } if (b.comb || b.sep || b.bldg) { var r2 = JBSM.land({ comb: b.comb, sep: b.sep, bldg: b.bldg }, yr); v += r2.hold; jb += r2.pay || 0; } } catch (e) { v = 0; jb = 0; } v = Math.max(0, fl(v)); jb = Math.min(v, Math.max(0, fl(jb))); hc[key] = hv = { v: v, j: jb }; }
           v = hv.v; out.hold[w] = v; out.jbs[w] = hv.j; out.prop[w] = v - hv.j; out.one[w] = one; out.sum.hold += v; out.sum.jbs += hv.j; out.sum.prop += v - hv.j; });
-        var ri = rentAt(st, t);
+        var ri = rentAt(st, t), hd = {};
+        if (R.storyHRent) AS.forEach(function (a) { if (!isHouse(a) || !st[a.id] || (a.t0 || 0) > t || !(a.deposit > 0)) return; Object.keys(st[a.id]).forEach(function (w) { var f = st[a.id][w]; if (f > 1e-9 && w !== '@out') hd[w] = (hd[w] || 0) + fl(a.deposit * f); }); });   
         if (R.storyInc) { out.stx = {}; out.itx = {}; out.sal = {}; out.fin = {}; out.sum.stx = 0; out.sum.itx = 0; out.sum.sal = 0; out.sum.fin = 0; out.sum.rgross = 0;
           
-          M.people.forEach(function (p) { var w = p.id; if (p.rel === 'corp' || !p.alive) return; var z = ri[w], sal = p.inc > 0 ? grow(p.inc, M.salG, t) : 0, F = finAt(w, t, st);   
-            if (!(sal > 0) && !z && !(F > 0)) return;
-            var E = Math.max(0, sal - wageDed(sal)), Rn = z ? fl(z.gross * (1 - expRate(z))) : 0, BD = R.incBasic;
-            var tS = fl(Q.basicTax(Math.max(0, E - BD)).tax), tSR = fl(Q.basicTax(Math.max(0, E + Rn - BD)).tax), tA, comb = F > R.incFinLim, m1 = 0, m2 = 0;
-            if (!comb) tA = tSR + fl(F * R.incFinRate);   
-            else { var TB = Math.max(0, E + Rn + F - BD); m1 = fl(Q.basicTax(Math.max(0, TB - R.incFinLim)).tax + R.incFinLim * R.incFinRate); m2 = fl(Q.basicTax(Math.max(0, TB - F)).tax + F * R.incFinRate); tA = Math.max(m1, m2); }   
-            var sx = tS + fl(tS * 0.1), rx = (tSR - tS) + fl((tSR - tS) * 0.1), ix = (tA - tSR) + fl((tA - tSR) * 0.1);
+          M.people.forEach(function (p) { var w = p.id; if (p.rel === 'corp' || !p.alive) return; var z = ri[w], sal = p.inc > 0 && !(p.incFrom > 0 && (+p.age || 0) + t < p.incFrom) ? grow(p.inc, M.salG, t) : 0, F = finAt(w, t, st);      
+            if (!(sal > 0) && !z && !(F > 0) && !(hd[w] > 0)) return;
+            var zT = z, HR = null;   
+            if (R.storyHRent && ((z && z.house > 0) || hd[w] > 0)) {   
+              
+              var hid2 = {}, spR2 = K.spouseOf(w), hi12 = 0; [w, spR2].forEach(function (k) { if (k && byP[k]) byP[k].h.forEach(function (h) { if (!hid2[h.id] && hOwn(h, k, st, t)) { hid2[h.id] = 1; if (h.price > R.houseOneLim) hi12++; } }); });
+              var nH2 = Object.keys(hid2).length, mw = z ? z.house : 0, dS = hd[w] || 0, taxM = nH2 >= 2 || hi12 >= 1;
+              var gan = 0, c3 = nH2 >= 3, c2 = nH2 === 2 && hi12 === 2;
+              if (c3 || c2) { var GD = {}; AS.forEach(function (a) { if (!isHouse(a) || !st[a.id] || (a.t0 || 0) > t || !(a.deposit > 0) || !(st[a.id][w] > 1e-9)) return; var ks = Object.keys(st[a.id]).filter(function (k) { return k !== '@out' && st[a.id][k] > 1e-9; }).sort().join('|'), g = GD[ks] = GD[ks] || { all: 0, mine: 0 }; g.all += fl(a.deposit * Math.min(1, ks.split('|').reduce(function (x, k) { return x + st[a.id][k]; }, 0))); g.mine += fl(a.deposit * st[a.id][w]); });
+                Object.keys(GD).forEach(function (k) { var g = GD[k]; if (g.all > (c3 ? R.houseDepFree : R.houseDep2Lim)) gan += fl(fl(Math.max(0, g.all - R.houseDepFree) * R.houseDepRate * R.houseDepInt) * g.mine / g.all); }); }
+              HR = { n: nH2, hi: hi12, mw: mw, dep: dS, gan: gan, hg: (taxM ? mw : 0) + gan, nr: z ? z.gross - z.house : 0, ex1: taxM ? 0 : mw };
+              zT = { gross: HR.nr + HR.hg, house: HR.hg, items: z ? z.items : [] }; }
+            else if (R.storyRent1H && z && z.house > 0) { var hid = {}, spR = K.spouseOf(w), hmax = 0; [w, spR].forEach(function (k) { if (k && byP[k]) byP[k].h.forEach(function (h) { hid[h.id] = 1; hmax = Math.max(hmax, h.price); }); });
+              if (Object.keys(hid).length === 1 && hmax <= 12 * EOK) { zT = { gross: z.gross - z.house, house: 0, items: z.items, ex1: z.house }; } }
+            var E = Math.max(0, sal - wageDed(sal)), pG = prevG(w, t), Rn = zT && zT.gross > 0 ? fl(zT.gross * (1 - expRate(zT, false, pG))) : 0, BD = R.incBasic;
+            var tS = fl(Q.basicTax(Math.max(0, E - BD)).tax), comb = F > R.incFinLim, sepT = 0;
+            var calcA = function (Rn0) { var o = { tSR: fl(Q.basicTax(Math.max(0, E + Rn0 - BD)).tax), m1: 0, m2: 0 };
+              if (!comb) o.tA = o.tSR + fl(F * R.incFinRate);   
+              else { var TB = Math.max(0, E + Rn0 + F - BD); o.m1 = fl(Q.basicTax(Math.max(0, TB - R.incFinLim)).tax + R.incFinLim * R.incFinRate); o.m2 = fl(Q.basicTax(Math.max(0, TB - F)).tax + F * R.incFinRate); o.tA = Math.max(o.m1, o.m2); }   
+              return o; }, A1 = calcA(Rn);
+            if (HR && HR.hg > 0 && HR.hg <= R.houseSepLim) {   
+              var zN = { gross: HR.nr, house: 0, items: zT.items }, RnN = HR.nr > 0 ? fl(HR.nr * (1 - expRate(zN, false, pG))) : 0, oth = E + RnN + (comb ? F : 0);
+              var sInc = Math.max(0, fl(HR.hg * (1 - R.houseSepExp)) - (oth <= R.houseSepOth ? R.houseSepDed : 0)), sTx = fl(sInc * R.houseSepRate), A2 = calcA(RnN);
+              HR.all = A1.tA; HR.sepAll = A2.tA + sTx; HR.sInc = sInc; HR.sTx = sTx; HR.oth = oth;
+              if (A2.tA + sTx < A1.tA) { A1 = A2; Rn = RnN; sepT = sTx; HR.sep = true; } }
+            var tSR = A1.tSR, tA = A1.tA, m1 = A1.m1, m2 = A1.m2;
+            var sx = tS + fl(tS * 0.1), rx = (tSR - tS + sepT) + fl((tSR - tS + sepT) * 0.1), ix = (tA - tSR) + fl((tA - tSR) * 0.1);
             out.sal[w] = { gross: sal, wage: E, ded: sal - E, def: !!p.incDef }; out.stx[w] = sx; out.sum.stx += sx; out.sum.sal += sal;
-            if (z) { out.rinc[w] = { gross: z.gross, inc: Rn, items: z.items }; out.rtx[w] = rx; out.sum.rtx += rx; out.sum.rgross += z.gross; }
+            if (z || (HR && HR.hg > 0)) { out.rinc[w] = { gross: z ? z.gross : 0, inc: Rn, items: z ? z.items : [] }; if (HR) { out.rinc[w].hr = HR; if (HR.ex1 > 0) out.rinc[w].ex1 = HR.ex1; } else if (zT !== z) out.rinc[w].ex1 = zT.ex1; out.rtx[w] = rx; out.sum.rtx += rx; out.sum.rgross += z ? z.gross : 0; }
             if (F > 0) { out.fin[w] = { F: F, comb: comb, m1: m1, m2: m2 }; out.itx[w] = ix; out.sum.itx += ix; out.sum.fin += F; } });
-          Object.keys(ri).forEach(function (w) { if (!isCo(w)) return; var z = ri[w], inc = fl(z.gross * (1 - expRate(z))), tx = fl(C.steps(inc, { small: true }).withLocal); out.rinc[w] = { gross: z.gross, inc: inc, items: z.items }; out.rtx[w] = tx; out.sum.rtx += tx; }); }
-        else Object.keys(ri).forEach(function (w) { var z = ri[w], inc = fl(z.gross * (1 - expRate(z))), tx = 0;
+          Object.keys(ri).forEach(function (w) { if (!isCo(w)) return; var z = ri[w], inc = fl(z.gross * (1 - expRate(z, true))), tx = fl(C.steps(inc, { small: true }).withLocal); out.rinc[w] = { gross: z.gross, inc: inc, items: z.items }; out.rtx[w] = tx; out.sum.rtx += tx; }); }
+        else Object.keys(ri).forEach(function (w) { var z = ri[w], inc = fl(z.gross * (1 - expRate(z, true))), tx = 0;
           if (isCo(w)) tx = fl(C.steps(inc, { small: true }).withLocal);
           else { var o0 = (M._P[w] && M._P[w].inc) || 0, b0 = Q.basicTax(o0).tax, b1 = Q.basicTax(o0 + inc).tax; tx = fl(b1 - b0); tx += fl(tx * 0.1); }
           out.rinc[w] = { gross: z.gross, inc: inc, items: z.items }; out.rtx[w] = tx; out.sum.rtx += tx; });
@@ -7583,51 +7846,68 @@ var ISV = (function () {
       function yearFlow(Y, y) { if (R.storyInc) return yearFlowI(Y, y); Object.keys(Y.rinc).forEach(function (w) { flow(w, y, Y.rinc[w].gross - (Y.rtx[w] || 0)); }); }
       
       function yearFlowI(Y, y) { var ws = {}; [Y.rinc, Y.sal, Y.fin].forEach(function (o) { Object.keys(o || {}).forEach(function (w) { ws[w] = 1; }); });
+        if (R.storyHoldCash) Object.keys(Y.hold || {}).forEach(function (w) { if (Y.hold[w] > 0) ws[w] = 1; });   
         Object.keys(ws).forEach(function (w) { var sal = Y.sal[w] ? Y.sal[w].gross : 0, sN = M.salNet ? sal - (Y.stx[w] || 0) : sal, rN = Y.rinc[w] ? Y.rinc[w].gross - (Y.rtx[w] || 0) : 0, iT = Y.itx[w] || 0, F = Y.fin[w] ? Y.fin[w].F : 0;
-          var lv = M.liveR > 0 && M._P[w] && !isCo(w) ? fl(Math.max(0, sN + rN + F - iT) * M.liveR) : 0;   
-          var cf = sN + rN - iT - lv; if (cf) flow(w, y, cf);
-          if (M._P[w] && !isCo(w)) { var p = M._P[w], useSal = !(R.storyFundY && p.fundY > 0), fa = (useSal ? sN : 0) + rN + F - iT - lv; if (fa) (FI[w] = FI[w] || []).push({ t: y, a: fa, sal: useSal ? sN : 0, rent: rN, fin: F - iT, live: lv }); } }); }
+          var lv = M.liveR > 0 && M._P[w] && !isCo(w) ? fl(Math.max(0, sN) * M.liveR) : 0;   
+          var hd = R.storyHoldCash ? (Y.hold || {})[w] || 0 : 0;   
+          var cf = sN + rN - iT - lv - hd; if (cf) flow(w, y, cf);
+          if (M._P[w] && !isCo(w)) { var p = M._P[w], useSal = !(R.storyFundY && p.fundY > 0), fa = (useSal ? sN - lv : 0) + rN + F - iT - hd; if (fa) (FI[w] = FI[w] || []).push({ t: y, a: fa, sal: useSal ? sN : 0, rent: rN, fin: F - iT, live: lv, hold: hd }); } }); }
       
-      function finAt(w, t, st) { var g = M.gOther / 100; if (!(g > 0)) return 0; var b = 0;
+      function finAt(w, t, st) { var g = gCashOf(M) / 100; if (!(g > 0)) return 0; var b = 0;
         AS.forEach(function (a) { if (a.kind !== 'cash' || !st[a.id] || (a.t0 || 0) > t) return; var f = st[a.id][w] || 0; if (f > 1e-9) b += fl(VAL(a, t) * f); });
         (cash[w] || []).forEach(function (z) { if (z.t < t) b += z.a * Math.pow(1 + g, t - z.t); });
+        if (R.storyFundInt && fdOK(w)) b += M._P[w].fund * Math.pow(1 + g, t);   
         return Math.max(0, fl(b * g)); }
       function wageDed(sal) { if (!(sal > 0)) return 0; var lo = 0; for (var i = 0; i < R.incWage.length; i++) { var r = R.incWage[i]; if (sal <= r[0]) return Math.min(R.incWageCap, sal, fl(r[2] + (sal - lo) * r[1])); lo = r[0]; } return 0; }   
       var HT = {}, RT = {}, GT = {}, ST = {}, IT = {};
       for (var ty = 0; ty < N; ty++) { var Yt = YR[ty];
         Object.keys(Yt.hold).forEach(function (w) { var h = HT[w] = HT[w] || { sum: 0, y0: null, one: Yt.one[w], n: 0 }; h.sum += Yt.hold[w]; if (ty === 0) { h.y0 = Yt.hold[w]; h.one = Yt.one[w]; } h.n++; });
-        Object.keys(Yt.rtx).forEach(function (w) { var h = RT[w] = RT[w] || { sum: 0, n: 0, first: ty, gross: 0 }; h.sum += Yt.rtx[w]; h.gross += Yt.rinc[w].gross; h.n++; });
+        Object.keys(Yt.rtx).forEach(function (w) { var h = RT[w] = RT[w] || { sum: 0, n: 0, first: ty, gross: 0 }; h.sum += Yt.rtx[w]; h.gross += Yt.rinc[w].gross; h.n++; var hr0 = Yt.rinc[w].hr; if (hr0) { h.hr = h.hr || { gan: 0, sep: 0, ex: 0 }; h.hr.gan += hr0.gan; if (hr0.sep) h.hr.sep++; if (hr0.ex1 > 0) h.hr.ex++; } });
         Object.keys(Yt.gbr).forEach(function (w) { var h = GT[w] = GT[w] || { sum: 0, n: 0, y0: null, grp: Yt.gbrW[w] }; h.sum += Yt.gbr[w]; if (h.y0 === null) h.y0 = Yt.gbr[w]; h.n++; });
         if (R.storyInc) { Object.keys(Yt.stx || {}).forEach(function (w) { var h = ST[w] = ST[w] || { sum: 0, n: 0, gross: 0, y0: Yt.sal[w] }; h.sum += Yt.stx[w]; h.gross += Yt.sal[w].gross; h.n++; });
           Object.keys(Yt.itx || {}).forEach(function (w) { var h = IT[w] = IT[w] || { sum: 0, n: 0, F: 0, nC: 0, y0: null }; h.sum += Yt.itx[w]; h.F += Yt.fin[w].F; h.n++; if (Yt.fin[w].comb) h.nC++; if (h.y0 === null) h.y0 = { t: ty, F: Yt.fin[w].F, tx: Yt.itx[w] }; }); } }
       LOANS.forEach(function (l) { var n0 = Math.max(0, N - l.t0); if (n0 > 0 && l.a > 0) line({ id: 'loanInt', tax: '대출 이자(참고 · 세금 아님)', who: l.who, t: 'y', amt: fl(l.a * l.rate) * n0, ref: true, law: '', note: l.name + ' 은행 대출 ' + eok(l.a) + ' × 연 ' + Math.round(l.rate * 1000) / 10 + '% = 연 ' + eok(fl(l.a * l.rate)) + ' × ' + n0 + '년 · 이자만 냄(원금 = 상속 때 채무) · 가진 사람 현금에서 빠짐' }); });
+      Object.keys(DINT).forEach(function (k) { var z = DINT[k]; line({ id: 'loanInt', tax: '대출 이자(참고 · 세금 아님)', who: z.who, t: 'y', amt: z.sum, ref: true, law: '', note: z.a.name + ' ' + (z.a.t0 > 0 ? '넣은 대출 ' : '원래 있던 담보대출 ') + eok(z.a._d0 != null ? z.a._d0 : z.a.debt) + ' 몫 × 연 ' + (M.loanRate != null ? M.loanRate : 4) + '% · ' + z.n + '년 합(첫해 ' + eok(z.y0) + ') · 이자만 냄(원금 = 상속 때 채무) · 가진 사람 현금에서 빠짐' }); });
       Object.keys(HT).forEach(function (w) { var h = HT[w]; if (h.sum > 0) line({ id: 'hold', tax: '보유세(재산세 + 종부세)', who: w, t: 'y', amt: h.sum, law: '지방세법 §111 · 종부세법 §8, §9, §14 · 농특세 · 지방교육세' + (isCo(w) ? ' · 종부세법 §9②(법인 주택)' : ''), note: (h.n === N ? N + '년 합' : h.n + '년 합(가진 해만)') + ' · 올해 ' + eok(h.y0 || 0) + (h.one ? '(1세대1주택)' : '') + ' · 공시가격 연 ' + M.gProp + '% 오름', ref: false }); });
-      Object.keys(RT).forEach(function (w) { var h = RT[w]; if (h.sum > 0 || h.gross > 0) line({ id: 'rtx', tax: isCo(w) ? '법인세(임대 이익)' : '임대소득세(종합소득)', who: w, t: 'y', amt: h.sum, law: isCo(w) ? '법인세법 §55① · §60의2(소규모 성실신고 법인) · 지방세법 §103의20' : '소득세법 §45 · §55① · §80③(경비율) · 지방세법 §103의3', note: h.n + '년 합 · 임대료 합 ' + eok(h.gross) + ' · 경비 = 국세청 경비율(장부 없이 · 가정)' + (isCo(w) ? '' : R.storyInc ? ' · 급여(근로소득금액 − 기본공제) 위에 얹은 늘어난 세금 · 이자 종합과세면 그 위에 이자 · 주택임대 분리과세(§64의2) 안 봄' : ' · 다른 소득 위에 얹은 늘어난 세금 · 주택임대 분리과세(§64의2) 안 봄') }); });
+      Object.keys(RT).forEach(function (w) { var h = RT[w]; if (h.sum > 0 || h.gross > 0) line({ id: 'rtx', tax: isCo(w) ? '법인세(임대 이익)' : '임대소득세(종합소득)', who: w, t: 'y', amt: h.sum, law: isCo(w) ? '법인세법 §55① · §60의2(소규모 성실신고 법인) · 지방세법 §103의20' : '소득세법 §45 · §55① · §80③(경비율) · 지방세법 §103의3', note: h.n + '년 합 · 임대료 합 ' + eok(h.gross) + ' · 경비 = 국세청 경비율(장부 없이 · 가정)' + (isCo(w) ? '' : R.storyInc ? ' · 급여(근로소득금액 − 기본공제) 위에 얹은 늘어난 세금 · 이자 종합과세면 그 위에 이자' + (R.storyHRent ? (h.hr ? ' · 주택임대 : ' + [h.hr.ex ? '1주택 비과세 ' + h.hr.ex + '년' : '', h.hr.gan > 0 ? '보증금 간주임대료 합 ' + eok(h.hr.gan) : '', h.hr.sep ? '분리과세(14%) 고른 해 ' + h.hr.sep + '년' : ''].filter(Boolean).join(', ') + '(소득세법 §12 2호나목, §25①, §64의2)' : '') : ' · 주택임대 분리과세(§64의2) 안 봄') : ' · 다른 소득 위에 얹은 늘어난 세금 · 주택임대 분리과세(§64의2) 안 봄') }); });
       
       Object.keys(ST).forEach(function (w) { var h = ST[w]; if (h.sum > 0 || h.gross > 0) line({ id: 'stx', tax: '근로소득세(급여 · 참고)', who: w, t: 'y', amt: h.sum, ref: true, law: '소득세법 §20 · §47①(근로소득공제) · §50①1호(기본공제 150만) · §55① · 지방세법 §103의3', note: h.n + '년 합 · 연 급여 ' + eok(h.y0.gross) + (h.y0.def ? '(모름 → 가정)' : '') + (M.salG > 0 ? '(첫해 · 해마다 ' + M.salG + '% 오름)' : '') + ' − 근로소득공제 ' + eok(h.y0.ded) + ' − 기본공제 150만 · 그 밖 공제 안 봄 · 세금 합에 안 넣음(모든 안 같음)' + (M.salNet ? ' · 세후 급여 = 현금·자금출처' : ' · 급여 그대로(세전) = 현금·자금출처') }); });
-      Object.keys(IT).forEach(function (w) { var h = IT[w]; if (h.sum > 0) line({ id: 'itx', tax: '이자소득세(' + (h.nC ? '종합과세 ' + h.nC + '년' + (h.n > h.nC ? ' · 분리 ' + (h.n - h.nC) + '년' : '') : '분리과세 14%') + ')', who: w, t: 'y', amt: h.sum, law: '소득세법 §14③6호 · §62(비교과세) · §129①1호라목(14%) · 지방세법 §103의3 · §103의13', note: h.n + '년 합 · 이자 합 ' + eok(h.F) + ' = 그 해 초 현금·예금 × 연 ' + M.gOther + '%(현금·주식 오름률) · 연 2천만 이하 = 14% 분리, 넘으면 급여·임대와 합산 종합과세(§62 큰 값) · 지방 10%' }); });
+      Object.keys(IT).forEach(function (w) { var h = IT[w]; if (h.sum > 0) line({ id: 'itx', tax: '이자소득세(' + (h.nC ? '종합과세 ' + h.nC + '년' + (h.n > h.nC ? ' · 분리 ' + (h.n - h.nC) + '년' : '') : '분리과세 14%') + ')', who: w, t: 'y', amt: h.sum, law: '소득세법 §14③6호 · §62(비교과세) · §129①1호라목(14%) · 지방세법 §103의3 · §103의13', note: h.n + '년 합 · 이자 합 ' + eok(h.F) + ' = 그 해 초 현금·예금 × 연 ' + gCashOf(M) + '%(' + (M.gCash !== M.gOther || M.gStk !== M.gOther ? '예금 이자율' : '현금·주식 오름률') + ') · 연 2천만 이하 = 14% 분리, 넘으면 급여·임대와 합산 종합과세(§62 큰 값) · 지방 10%' }); });
       Object.keys(GT).forEach(function (w) { var h = GT[w]; line({ id: 'gbr', tax: R.gbrInTotal ? '건강보험료(지역)' : '건강보험료(지역 · 참고)', who: w, t: 'y', amt: h.sum, ref: !R.gbrInTotal, law: '국민건강보험법 §69 · 시행령 §42, §44 · 노인장기요양보험법', note: h.n + (R.gbrInTotal ? '년 합(세금 합에 넣음 · 기준 결정 2026-12-25) · ' : '년 합(세금 합에 안 넣음) · ') + '올해 연 ' + eok(h.y0 || 0) + ' · 세대 = ' + h.grp.map(nm).join(', ') + ' · 2026년 요율 고정 · 재산 = 시가표준액 × 공정시장가액비율' }); });
       
       var H = heirsOf(M, K, dec), est = 0, debts = 0, fin = 0, finDebt = 0, parts = [], flowN = 0;
       AS.forEach(function (a) { var f = own[a.id][dec] || 0, df = dbt[a.id][dec] || 0, v = f > 1e-9 ? fl(VAL(a, N) * f) : 0;
         if (v > 0) { parts.push({ a: a, f: f, v: v }); est += v; if (isFinA(a)) fin += v; }
-        if (df > 1e-9) { debts += fl((a.debt + a.deposit) * df); finDebt += fl(a.debt * df); } });
+        var dpN = dpOf(a, dec); if (df > 1e-9 || dpN > 1e-9) { debts += oweV(a, df, dpN); finDebt += fl(a.debt * df); } });
       if (R.corpHoldEst) M.people.forEach(function (p) { if (p.rel !== 'corp') return; var hh = (p.holders || []).filter(function (h) { return h.who === dec; })[0]; if (!hh || !(hh.pct > 0)) return;
         
-        var nv = 0; AS.forEach(function (a) { var f = own[a.id][p.id] || 0, d = dbt[a.id][p.id] || 0; if (f > 1e-9) nv += fl(VAL(a, N) * f); if (d > 1e-9) nv -= fl((a.debt + a.deposit) * d); });
-        (cash[p.id] || []).forEach(function (z) { nv += z.a * Math.pow(1 + M.gOther / 100, N - z.t); });
+        var nv = 0; AS.forEach(function (a) { var f = own[a.id][p.id] || 0, d = dbt[a.id][p.id] || 0, dp = dpOf(a, p.id); if (f > 1e-9) nv += fl(VAL(a, N) * f); if (d > 1e-9 || dp > 1e-9) nv -= oweV(a, d, dp); });
+        (cash[p.id] || []).forEach(function (z) { nv += z.a * Math.pow(1 + gCashOf(M) / 100, N - z.t); });
         if (R.storyCorpRcv) RCV.forEach(function (z) { if (z.to === p.id) nv -= z.a; else if (z.from === p.id) nv += z.a; });   
         var cv = Math.max(0, fl(Math.round(nv) * hh.pct / 100)); if (!(cv > 0)) return;
         var ca = { id: '@co_' + p.id, kind: 'corp', name: p.name + ' 주식(늘어난 몫 · ' + Math.round(hh.pct * 10) / 10 + '%)' }; parts.push({ a: ca, f: 1, v: cv, coHold: true }); est += cv;
         W.push({ lvl: 'ℹ', t: nm(dec) + ' 가진 ' + p.name + ' 주식 ' + Math.round(hh.pct * 10) / 10 + '% 중 이 계산에서 늘어난 몫 ' + eok(cv) + ' = 상속재산(상속개시일 순자산가치로 봄 · 할증 안 붙임 = 중소기업으로 봄)', law: '상증법 §7 · §60① · §63①1호 · §63③ 괄호(중소기업 제외)' });
         var ov = gifts.filter(function (g) { return g.corp && g.to === p.id && g.from === dec && NE - g.t <= R.otherWin; }).reduce(function (a, g) { return a + g.gross; }, 0);
         if (ov > 0) W.push({ lvl: '⚠', t: p.name + '에 준 ' + eok(ov) + '(상속 5년 안 · §13①2호 가산)과 그 재산이 든 주식 몫 ' + eok(cv) + '이 상속재산에 함께 들어감 · 겹쳐 빼 주는 조문 못 찾음 → 둘 다 넣음(근거 못 찾음 — 조문 문언 기준 · 세금 많은 쪽)', law: '상증법 §13①2호 · §7' }); });
+      LOANS.forEach(function (l) { if (l.fam && l.who === dec) { debts += l.a; finDebt += l.a; } });   
       RCV.forEach(function (z) { if (z.from === dec) { parts.push({ a: { id: '@rcv_' + z.to + '_' + z.t, kind: 'rcv', name: z.loan ? '대여금(' + nm(z.to) + ' · ' + z.asset + ' 살 돈)' : '받을 양도대금(' + z.asset + ' · ' + nm(z.to) + ')' }, f: 1, v: z.a, rcv: true }); est += z.a; }
         if (z.to === dec) debts += z.a; });
       if (RCV.some(function (z) { return !z.loan; })) { W.push({ lvl: '⚠', t: '대금을 안 받은 양도 = 배우자·직계존비속에게 양도한 재산은 증여로 추정(대가를 받은 사실을 입증해야 양도) · 받을 양도대금은 판 사람 상속재산(채권 · 회수기간 약정 없음으로 보고 원금 · 가정), 산 사람 빚', law: '상증법 §44① · §7 · 상증령 §58②(채권 = 회수기간·이자율 따라 평가)' });
         W.push({ lvl: 'ℹ', t: '대금 안 받는 동안 이자를 안 받으면 금전 무상대출 이익 증여(연 4.6% · 1천만원 이상) = 계산 밖', law: '상증법 §41의4' }); }
-      (cash[dec] || []).forEach(function (z) { flowN += z.a * Math.pow(1 + M.gOther / 100, N - z.t); }); flowN = Math.round(flowN);
-      if (flowN > 0) { est += flowN; fin += flowN; } else if (flowN < 0) { var cut0 = Math.min(est, -flowN); est -= cut0; fin = Math.max(0, fin - cut0); if (-flowN > cut0) W.push({ lvl: '⚠', t: nm(dec) + '이 낼 세금이 재산보다 많음', law: '' }); }
+      (cash[dec] || []).forEach(function (z) { flowN += z.a * Math.pow(1 + gCashOf(M) / 100, N - z.t); }); flowN = Math.round(flowN);
+      if (flowN > 0) { est += flowN; fin += flowN; } else if (flowN < 0) { var cut0 = Math.min(est, -flowN); est -= cut0; fin = Math.max(0, fin - cut0);
+        if (R.storyAllocCut && cut0 > 0) (function (c) { var cs = parts.filter(function (z) { return z.a.kind === 'cash' && z.v > 0; }), C = cs.reduce(function (a0, z) { return a0 + z.v; }, 0), tk = Math.min(c, C), rest = c - tk;
+          var cutL = function (L, amt, S0) { if (!(amt > 0) || !(S0 > 0)) return; var dn = 0; L.forEach(function (z, i) { var x = i === L.length - 1 ? amt - dn : Math.round(amt * z.v / S0); x = Math.min(x, z.v); z.vCut = (z.vCut || 0) + x; z.v -= x; dn += x; }); };
+          cutL(cs, tk, C); if (rest > 0) { var os = parts.filter(function (z) { return z.a.kind !== 'cash' && z.v > 0; }), O = os.reduce(function (a0, z) { return a0 + z.v; }, 0); cutL(os, rest, O); } })(cut0);    if (-flowN > cut0) W.push({ lvl: '⚠', t: nm(dec) + '이 낼 세금이 재산보다 많음', law: '' }); }
+      
+      var irSum = 0, IRX = {}, irRecv = 0, irIns = 0, irDI = 0; (M.insRet || []).forEach(function (q) { var v = q.kind === 'ins' ? fl(q.value * q.payPct / 100) : q.value, out0 = q.value - v;
+        var tw = q.to ? q.to : H.list.map(function (h) { return { who: h.id, pct: h.share * 100 }; }); if (!tw.length) tw = [{ who: dec, pct: 100 }]; var hp = 0;
+        tw.forEach(function (x, i) { var o = i === tw.length - 1 ? out0 - tw.slice(0, i).reduce(function (a0, y) { return a0 + fl(out0 * y.pct / 100); }, 0) : fl(out0 * x.pct / 100); if (o > 0 && x.who !== dec) IRX[x.who] = (IRX[x.who] || 0) + o;
+          if (H.ids.indexOf(x.who) >= 0) hp += x.pct; });
+        if (hp > 0) { var hr = Math.min(1, hp / 100); irRecv += Math.round(q.value * hr); if (q.kind === 'ins') { irIns += Math.round(q.value * hr); irDI += Math.round(v * hr); } }
+        if (v > 0) { parts.push({ a: { id: q.id, kind: q.kind, name: q.name }, f: 1, v: v, ir: q }); est += v; irSum += v; if (q.kind === 'ins') fin += v; }
+        if (q.kind === 'ins' && q.payPct < 100) W.push({ lvl: 'ℹ', t: q.name + ' ' + eok(q.value) + ' 중 피상속인이 낸 보험료 비율 ' + Math.round(q.payPct * 10) / 10 + '% = ' + eok(v) + '만 상속재산 · 나머지 ' + eok(out0) + ' = 받는 사람 돈(보험료를 낸 사람이 받으면 세금 없음 · 남이 낸 보험료면 그 사람에게 받은 증여 §34 = 계산 밖)', law: '상증법 §8② · §34①' }); });
+      if (irSum > 0) W.push({ lvl: 'ℹ', t: '사망보험금·퇴직금 상속재산 ' + eok(irSum) + ' · 유류분 추정에서는 뺌(공동상속인이 받은 보험금은 특별수익 · 상속인 아닌 사람이 받는 보험금은 상속 1년 안 지정·변경 등이면 증여로 봄, 피상속인이 낸 보험료 비율만큼 = 대법원 2022.8.11. 선고 2020다247428)', law: '상증법 §8 · §10 · 상증령 §19①' });
       
       var prior = 0, priorBase = 0, priorTax = 0, priorNH = 0, nhBase = 0, nhTax = 0, spBase = 0, addL = [], repSur = 0;
       var spIn = 0, spTx = 0;
@@ -7648,10 +7928,40 @@ var ISV = (function () {
       var setA = {};
       inhS.forEach(function (s) { s.items.forEach(function (it) { var pt = parts.filter(function (z) { return z.a.id === it.asset; })[0]; if (!pt) return; var v = fl(pt.v * it.pct / 100); setA[it.asset] = (setA[it.asset] || 0) + it.pct / 100;
         s.to.forEach(function (x) { var vj = fl(v * x.pct / 100); give(x.who, vj); pt.by = pt.by || {}; pt.by[x.who] = (pt.by[x.who] || 0) + vj; if (H.ids.indexOf(x.who) < 0) { bequest += vj; var r = K.rel(dec, x.who); if (r.rel === 'grand' && r.skip) { skipE += vj; if ((M._P[x.who].age + N) < MINOR_AGE) skipMinor = true; } } }); }); });
+      parts.forEach(function (pt) { if (!pt.ir || !pt.ir.to) return; setA[pt.a.id] = 1; pt.ir.to.forEach(function (x) { var vj = fl(pt.v * x.pct / 100); give(x.who, vj); pt.by = pt.by || {}; pt.by[x.who] = (pt.by[x.who] || 0) + vj; if (H.ids.indexOf(x.who) < 0) { bequest += vj; var r = K.rel(dec, x.who); if (r.rel === 'grand' && r.skip) { skipE += vj; if ((M._P[x.who].age + N) < MINOR_AGE) skipMinor = true; } } }); });   
       var restV = 0; parts.forEach(function (z) { var left = fl(z.v * Math.max(0, 1 - (setA[z.a.id] || 0))); z.rest = left; restV += left; H.list.forEach(function (h) { var vj = fl(left * h.share); give(h.id, vj); z.by = z.by || {}; z.by[h.id] = (z.by[h.id] || 0) + vj; }); });
       if (flowN > 0) H.list.forEach(function (h) { give(h.id, fl(flowN * h.share)); });
       if (inhS.length && H.spouse) spAct = Math.max(0, (alloc[H.spouse] || 0) - fl(debts * ((alloc[H.spouse] || 0) / Math.max(1, est))));
       var hasEst = est > 0 || prior > 0;
+      
+      
+      var yu = null; if (R.storyYuryu && H.list.length) (function () {
+        var gv = {}, gAll = 0, gNH = 0, d1 = addY(dN, -1), inc = EV.some(function (e) { return e.how === 'incorp'; }), infl = (M.gList != null ? M.gList : gCashOf(M)) / 100, repAsk = {};
+        function repSrc(w) { var h = H.list.filter(function (x) { return x.id === w; })[0], q = M._P[w]; return h && h.rep && q && q.of && M._P[q.of] ? M._P[q.of] : null; }
+        YG.forEach(function (z) { var g;
+          if (z.a.kind === 'cash') g = fl((z.v0 - (z.sale ? z.paid : 0)) * Math.pow(1 + infl, Math.max(0, N - z.t)));   
+          else { var vN = fl(VAL(z.a, N) * z.f); g = z.sale ? fl(vN * (z.v0 > 0 ? Math.max(0, 1 - z.paid / z.v0) : 1)) : Math.max(0, vN - (z.paid || 0)); }
+          if (!(g > 0)) return;
+          if (H.ids.indexOf(z.to) >= 0) { gv[z.to] = (gv[z.to] || 0) + g; gAll += g; } else if (dAt(M, z.t) >= d1) { gNH += g; gAll += g; } });
+        gifts.forEach(function (g) { if (!g.past || g.from !== dec || !(g.gross > 0)) return; var gy = fl(g.gross * Math.pow(1 + infl, Math.max(0, yrs(g.pd, dN)))), heir = H.ids.indexOf(g.to) >= 0, sr = heir ? repSrc(g.to) : null;
+          if (sr && !sr.alive) { if (sr.died) { if (g.pd < sr.died) heir = false; } else repAsk[g.to] = sr.id; }
+          if (heir) { gv[g.to] = (gv[g.to] || 0) + gy; gAll += gy; } else if (g.pd && g.pd >= d1) { gNH += gy; gAll += gy; } });
+        Object.keys(repAsk).forEach(function (w) { W.push({ lvl: 'ℹ', t: '유류분 추정 : ' + nm(w) + '(대습상속인)이 받은 이미 한 증여 = ' + nm(repAsk[w]) + ' 사망일 모름 → 특별수익에 넣음(확인 필요 · 사망일 전에 받은 증여면 상속인 아닌 사람 증여로 보아 상속 전 1년 안만 넣음)', law: '대법원 2014.5.29. 선고 2012다31802 · 민법 §1114' }); });
+        
+        var Dv = {}, Dd = {}, dTot = 0, ddTot = 0;
+        inhS.forEach(function (s) { s.items.forEach(function (it) { var pt = parts.filter(function (z) { return z.a.id === it.asset; })[0]; if (!pt) return; var v = fl(pt.v * it.pct / 100), df = dbt[pt.a.id] ? dbt[pt.a.id][dec] || 0 : 0, dpI = dpOf(pt.a, dec), dv = df > 1e-9 || dpI > 1e-9 ? fl(oweV(pt.a, df, dpI) * it.pct / 100) : 0;
+          s.to.forEach(function (x) { var vj = fl(v * x.pct / 100), dj = Math.min(vj, fl(dv * x.pct / 100)); Dv[x.who] = (Dv[x.who] || 0) + vj; Dd[x.who] = (Dd[x.who] || 0) + dj; dTot += vj; ddTot += dj; }); }); });
+        if (dTot > est && dTot > 0) { var kS = Math.max(0, est) / dTot; dTot = 0; ddTot = 0; Object.keys(Dv).forEach(function (w) { Dv[w] = fl(Dv[w] * kS); Dd[w] = Math.min(Dv[w], Dd[w]); dTot += Dv[w]; ddTot += Dd[w]; }); }   
+        var U = Math.max(0, est - (irSum || 0) - dTot), Dr = Math.max(0, debts - ddTot), SB = {}, cs = {}, act = H.list.slice();
+        H.list.forEach(function (h) { SB[h.id] = (gv[h.id] || 0) + Math.max(0, (Dv[h.id] || 0) - (Dd[h.id] || 0)); });
+        for (;;) { var tw = act.reduce(function (a, h) { return a + h.w; }, 0), K0 = U + act.reduce(function (a, h) { return a + SB[h.id]; }, 0), neg = act.filter(function (h) { return K0 * h.w / tw - SB[h.id] < 0; });
+          if (!neg.length) { act.forEach(function (h) { cs[h.id] = fl(K0 * h.w / tw - SB[h.id]); }); break; }
+          neg.forEach(function (h) { cs[h.id] = 0; }); act = act.filter(function (h) { return neg.indexOf(h) < 0; }); if (!act.length) break; }
+        var bs = Math.max(0, est - (irSum || 0) - debts + gAll), rows = H.list.map(function (h) { var rt = h.spouse || H.rank === 1 ? R.yuDesc : H.rank === 2 ? R.yuAsc : 0, yv = fl(bs * h.share * rt), gt = gv[h.id] || 0, des = Math.max(0, (Dv[h.id] || 0) - (Dd[h.id] || 0)), dsh = fl(Dr * h.share), inhV = des + (cs[h.id] || 0) - dsh, got = inhV + gt;
+          return { id: h.id, share: h.share, rate: rt, yu: yv, inh: inhV, gift: gt, got: got, short: Math.max(0, yv - got), des: des, conc: cs[h.id] || 0, debt: dsh, over: (cs[h.id] || 0) === 0 && SB[h.id] > 0 && act.indexOf(h) < 0 }; });
+        yu = { base: bs, est: est, debts: debts, gifts: gAll, giftNH: gNH, rows: rows, incorp: inc, rest: U, law: '민법 §1008 · §1112 · §1113 · §1114 · §1118 · 대법원 2017다235791' };
+        rows.forEach(function (r) { if (r.short > 0) W.push({ lvl: '⚠', t: nm(r.id) + ' 유류분 ' + eok(r.short) + ' 부족(추정) — 다툼이 생길 수 있음 · 유류분 ' + eok(r.yu) + '(기초재산 ' + eok(bs) + ' × 법정상속분 ' + Math.round(r.share * 10000) / 100 + '% × ' + (r.rate === R.yuDesc ? '1/2' : '1/3') + ') > 받는 몫 ' + eok(r.got) + '(받은 증여 ' + eok(r.gift) + (r.des > 0 ? ' + 지정받은 몫 ' + eok(r.des) : '') + ' + 구체적 상속분 ' + eok(r.conc) + (r.debt > 0 ? ' − 채무 분담 ' + eok(r.debt) : '') + ') · 순상속분 = 특별수익을 고려한 구체적 상속분(대법원 2017다235791)', law: '추정 · 민법 §1008 · §1112 · §1113 · §1114 · §1118 · 대법원 2021.8.19. 선고 2017다235791 · 세금 합과 순위에 안 넣음' }); });
+      })();
       var minorY = H.list.reduce(function (a, h) { var p = M._P[h.id]; return a + (h.spouse ? 0 : Math.max(0, MINOR_AGE - (p.age + N))); }, 0), eld = H.list.filter(function (h) { return !h.spouse && M._P[h.id].age + N >= 65; }).length;
       var inhIn = { priorSpecial: spIn > 0 || spTx > 0 ? { amount: spIn, tax: spTx } : undefined, estate: est, debts: debts, spouse: !!H.spouse, spouseActual: spAct, financial: Math.max(0, fin - finDebt), kids: H.kids, parents: H.parents, minorYears: minorY, elderly: eld, prior: prior, priorBase: priorBase, priorTax: priorTax, priorHeir: prior - priorNH, priorNonHeir: priorNH > 0 ? { base: nhBase, tax: nhTax } : undefined, spousePriorBase: spBase || undefined, bequestNonHeir: bequest || undefined, skipEstate: skipE || undefined, skipShare: skipE > 0 && est > 0 ? skipE / est : undefined, skipMinor: skipMinor || undefined, date: dN };
       
@@ -7719,11 +8029,32 @@ var ISV = (function () {
       
       var hold = {}; M.people.forEach(function (p) { hold[p.id] = { gross: 0, debt: 0 }; });
       AS.forEach(function (a) { var VN = VAL(a, N); Object.keys(own[a.id]).forEach(function (w) { if (w === dec || !hold[w]) return; hold[w].gross += fl(VN * own[a.id][w]); });
-        Object.keys(dbt[a.id]).forEach(function (w) { if (w === dec || !hold[w]) return; hold[w].debt += fl((a.debt + a.deposit) * dbt[a.id][w]); }); });
+        var dk = Object.keys(dbt[a.id]); if (DPT && DPT[a.id]) Object.keys(DPT[a.id]).forEach(function (w) { if (dk.indexOf(w) < 0) dk.push(w); });
+        dk.forEach(function (w) { if (w === dec || !hold[w]) return; hold[w].debt += oweV(a, dbt[a.id][w] || 0, dpOf(a, w)); }); });
       RCV.forEach(function (z) { if (hold[z.to] && z.to !== dec) hold[z.to].debt += z.a; if (hold[z.from] && z.from !== dec) hold[z.from].gross += z.a; });
-      M.people.forEach(function (p) { if (p.id === dec) return; var c = 0; (cash[p.id] || []).forEach(function (z) { c += z.a * Math.pow(1 + M.gOther / 100, N - z.t); }); hold[p.id].gross += Math.round(c); hold[p.id].gross += alloc[p.id] || 0; hold[p.id].debt += fl(debts * (alloc[p.id] || 0) / Math.max(1, aSum)); });
+      LOANS.forEach(function (l) { if (l.fam && hold[l.who] && l.who !== dec) hold[l.who].debt += l.a; });
+      Object.keys(IRX).forEach(function (w) { if (hold[w]) hold[w].gross += IRX[w]; });   
+      M.people.forEach(function (p) { if (p.id === dec) return; var c = 0; (cash[p.id] || []).forEach(function (z) { c += z.a * Math.pow(1 + gCashOf(M) / 100, N - z.t); }); hold[p.id].gross += Math.round(c); hold[p.id].gross += alloc[p.id] || 0; hold[p.id].debt += fl(debts * (alloc[p.id] || 0) / Math.max(1, aSum)); });
       var people = M.people.filter(function (p) { return p.id !== dec; }).map(function (p) { var tx = L.filter(function (x) { return x.who === p.id; }).reduce(function (a, x) { return a + x.amt; }, 0);
-        return { id: p.id, name: p.name, rel: p.rel, taxes: tx, gross: hold[p.id].gross, debt: hold[p.id].debt, net: hold[p.id].gross - hold[p.id].debt - tx }; }).filter(function (p) { return p.gross || p.taxes || p.debt; });
+        var txY = R.storyNetOnce && (R.storyInc || R.storyHoldCash) ? L.filter(function (x) { return x.who === p.id && x.t === 'y' && (R.storyInc || x.id === 'hold'); }).reduce(function (a, x) { return a + x.amt; }, 0) : 0;
+        return { id: p.id, name: p.name, rel: p.rel, taxes: tx, taxesY: txY || undefined, gross: hold[p.id].gross, debt: hold[p.id].debt, net: hold[p.id].gross - hold[p.id].debt - (tx - txY) }; }).filter(function (p) { return p.gross || p.taxes || p.debt; });
+      
+      var famNet = null, famBy = null; if (R.storyFamNet) { famBy = {}; var gN = gCashOf(M) / 100, cC = function (arr) { return (arr || []).reduce(function (a0, z) { return a0 + z.a * Math.pow(1 + gN, N - z.t); }, 0); }, vNP = function (a, t) { var v = VAL(a, t); return a.dyn && ENT[a.dyn] && ENT[a.dyn].prem > 0 ? v / ENT[a.dyn].prem : v; };
+        var dN0 = parts.reduce(function (a0, z) { var v0 = z.v + (z.vCut || 0); return a0 + (z.a.dyn && ENT[z.a.dyn] && ENT[z.a.dyn].prem > 0 ? v0 / ENT[z.a.dyn].prem : v0); }, 0) + flowN - debts;    famBy[dec] = Math.round(dN0);
+        M.people.forEach(function (p) { var w = p.id; if (w === dec) return; var v = 0;
+          AS.forEach(function (a) { var f = (own[a.id] || {})[w] || 0, d = (dbt[a.id] || {})[w] || 0, dp = dpOf(a, w); if (f > 1e-9) v += vNP(a, N) * f; if (d > 1e-9 || dp > 1e-9) v -= oweV(a, d, dp); });
+          v += cC(cash[w]); RCV.forEach(function (z) { if (z.from === w) v += z.a; if (z.to === w) v -= z.a; }); LOANS.forEach(function (l) { if (l.fam && l.who === w) v -= l.a; });
+          if (p.rel !== 'corp' && p.rel !== 'me' && p.rel !== 'spouse' && p.rel !== 'parent' && p.fund > 0) v += FDN ? FDN(w) : p.fund;
+          if (p.rel === 'corp') { var hh = (p.holders || []).filter(function (h) { return h.who === dec; })[0]; if (R.corpHoldEst && hh && hh.pct > 0) v -= Math.max(0, fl(Math.round(v) * hh.pct / 100)); }   
+          v += IRX[w] || 0; famBy[w] = Math.round(v); });
+        var nf = L.reduce(function (a0, x) { return x.ref || TFL[x.id] || x._fl ? a0 : a0 + x.amt; }, 0); famBy._tax = -nf;
+        famNet = Math.round(Object.keys(famBy).reduce(function (a0, k) { return a0 + famBy[k]; }, 0)); }
+      if (R.storyCashShort) { var gN2 = gCashOf(M) / 100, inv = {}; LOANS.forEach(function (l) { inv[l.who] = 1; }); Object.keys(SPEND || {}).forEach(function (w) { if (SPEND[w] > 0) inv[w] = 1; }); gifts.forEach(function (g) { if (!g.pd) inv[g.to] = 1; });
+        M.people.forEach(function (p) { var w = p.id, par = p.rel === 'me' || p.rel === 'spouse' || p.rel === 'parent'; if (w === dec || p.rel === 'corp' || !inv[w] || (!par && p.fund == null)) return;   
+          var c0 = (cash[w] || []).reduce(function (a0, z) { return a0 + z.a * Math.pow(1 + gN2, N - z.t); }, 0), f0 = !par && p.fund > 0 ? (FDN ? FDN(w) : p.fund) : 0, lq = 0;
+          AS.forEach(function (a) { var f = (own[a.id] || {})[w] || 0; if (f > 1e-9 && isFinA(a)) lq += VAL(a, N) * f; });   
+          var b0 = Math.round(f0 + c0 + lq);
+          if (b0 < -1e7 && (c0 < 0)) W.push({ lvl: '⚠', t: nm(w) + ' 현금이 상속 때까지 ' + eok(-b0) + ' 모자람(대출 이자·세금·산 값을 가진 돈과 소득으로 다 못 냄) → 계산은 모자란 만큼 빚으로 봄 · 실제로는 재산을 팔거나 대출을 더 내야 함(다른 가족이 대신 내 주면 그 돈도 증여)', law: '상증법 §2 · §36(채무 대신 변제 = 증여)', cashShort: { who: w, amt: -b0 } }); }); }   
       var total = L.reduce(function (a, x) { return x.ref ? a : a + x.amt; }, 0), byTax = {}, byRef = {};
       L.forEach(function (x) { var k = family(x.tax); if (x.ref) byRef[k] = (byRef[k] || 0) + x.amt; else byTax[k] = (byTax[k] || 0) + x.amt; });
       var pvR = 0.03, pv = Math.round(L.reduce(function (a, x) { if (x.ref) return a; var tt = x.t === 'N' ? NE : x.t === 'y' ? null : x.t; if (tt === null) return a + x.amt * (function () { var s = 0; for (var y = 0; y < N; y++) s += Math.pow(1 + pvR, -y); return s / N; })(); return a + x.amt * Math.pow(1 + pvR, -tt); }, 0));
@@ -7737,8 +8068,13 @@ var ISV = (function () {
       var funds = null; if (R.storyInc) { funds = {}; M.people.forEach(function (p) { if (p.rel === 'corp') return; var a = [], any = false; for (var t2 = 0; t2 <= N; t2++) { var f = fundAt(p.id, t2); if (f != null) any = true; a.push(f == null ? 0 : Math.round(f)); } if (any) funds[p.id] = { by: a, fi: (FI[p.id] || []).slice() }; }); }
       Object.keys(MIX).forEach(function (k) { var m = MIX[k]; m.V5 = m.t0 + R.deferY < N ? NAV(m.cid, m.t0 + R.deferY) : null; });   
       EV.forEach(function (e) { e.now = e.lines.filter(function (x) { return !x.ref; }).reduce(function (a, x) { return a + x.amt; }, 0); if (e.hold) { var hs = {}, n0 = 0; for (var k2 = e.hold.from; k2 < Math.min(N, e.hold.from + (e.hold.years || 1)); k2++) { n0++; ['hold', 'rtx', 'gbr'].forEach(function (c) { hs[c] = (hs[c] || 0) + YR[k2].sum[c]; }); } e.hold.sum = hs; e.hold.n = n0; } });
+      if (R.storyGiftPay) { var GPI = { gift: 1, giftLow: 1, giftBiz: 1, gift45: 1, gift45L: 1, acqG: 1, acqB: 1 }, gp = {};   
+        L.forEach(function (x) { if (!GPI[x.id] || x.ref || typeof x.t !== 'number' || !(x.amt > 0) || !M._P[x.who] || isCo(x.who)) return; var k = x.who + '|' + x.t; (gp[k] = gp[k] || { who: x.who, t: x.t, tx: 0 }).tx += x.amt; });
+        Object.keys(gp).forEach(function (k) { var z = gp[k], p = M._P[z.who]; if (fundAt(z.who, z.t) == null) return;
+          var raw = (p.fund || 0) + (R.storyFundY && p.fundY > 0 ? p.fundY * Math.max(0, z.t) : 0) + (R.storyInc ? fiTo(z.who, Math.max(0, z.t)) : 0) + (R.storyFundFlow ? fxTo(z.who, z.t) : 0), have = Math.max(0, raw + (R.storyFundFlow ? z.tx : 0) - spentTo(z.who, z.t));
+          if (z.tx > have + 1) W.push({ lvl: '⚠', t: nm(z.who) + ' ' + (z.t ? z.t + '년 뒤 ' : '지금 ') + '증여세·취득세 ' + eok(z.tx) + ' 중 가진 돈 ' + eok(have) + ' → ' + eok(z.tx - have) + ' 부족 · 부모가 대신 내면 그 돈도 증여(연대납부 사유가 아니면) · 증여세 2천만원 넘으면 연부연납(5년) 신청 가능', law: '상증법 §4의2⑥ · §71①②2호나목' }); }); }
       var seenW = {}; W = W.filter(function (w) { var k = w.t; if (seenW[k]) return false; seenW[k] = 1; return true; });
-      return { lines: L, total: total, pvTotal: pv, byTax: byTax, risks: W, inh: inh, inhIn: inhIn, heirs: H, estate: est, debts: debts, alloc: alloc, people: people, gifts: gifts.map(function (g) { var o = { from: g.from, to: g.to, t: g.t, amt: g.amt, debt: g.debt, tax: g.sp ? g.spTax : g.res.payable10, sp: g.sp || undefined, prior: g.res.priorGifts, ded: g.res.deduction }; if (g.pd) { o.past = true; o.pd = g.pd; o.calc = g.res.calculatedTax; o.base = g.res.taxBase; } return o; }), sales: sales.map(function (x) { return { who: x.who, t: x.t, asset: x.a.id, sale: x.sale, why: x.why }; }), N: N, dN: dN, hows: hows, keepN: keepN, byRef: byRef, events: EV, years: years, funds: funds || undefined, mixes: MIX, spend: SPEND, short: short, rcv: RCV, loans: LOANS.map(function (l) { return { who: l.who, a: l.a, rate: l.rate, t0: l.t0, name: l.name, int: fl(l.a * l.rate) }; }), parts: parts.map(function (z) { return { id: z.a.id, name: z.a.name, kind: z.a.kind, f: z.f, v: z.v }; }), flowN: flowN,    ents: Object.keys(ENT).map(function (k) { var E = ENT[k]; return { id: E.id, name: E.name, founder: E.founder, t0: E.t0, defer: E.defer, paid: E.paid, cap: E.cap, costs: E.costs, prem: E.prem, disp: E.disp, nav: NAV(k, N) }; }) };
+      return { yuryu: yu || undefined, noHeir: !H.list.length || undefined , lines: L, total: total, pvTotal: pv, byTax: byTax, risks: W, inh: inh, inhIn: inhIn, payIn: { fin: fin, finDebt: finDebt, insRet: irRecv || undefined, ins: irIns || undefined, irX: Math.max(0, irRecv - irDI) || undefined  } , heirs: H, estate: est, debts: debts, alloc: alloc, people: people, famNet: famNet == null ? undefined : famNet, famBy: famBy || undefined, gifts: gifts.map(function (g) { var o = { from: g.from, to: g.to, t: g.t, amt: g.amt, debt: g.debt, tax: g.sp ? g.spTax : g.res.payable10, sp: g.sp || undefined, prior: g.res.priorGifts, ded: g.res.deduction, baseInc: Math.max(0, (g.amt || 0) - (g.debt || 0) - (g.dedUsed || 0)), calcInc: Math.max(0, (g.res.calculatedTax || 0) - (g.res.prepaidTax || 0))  }; if (g.pd) { o.past = true; o.pd = g.pd; o.calc = g.res.calculatedTax; o.base = g.res.taxBase; } return o; }), sales: sales.map(function (x) { return { who: x.who, t: x.t, asset: x.a.id, sale: x.sale, why: x.why }; }), N: N, dN: dN, hows: hows, keepN: keepN, byRef: byRef, events: EV, years: years, funds: funds || undefined, mixes: MIX, spend: SPEND, short: short, noSale: NOSALE.length ? NOSALE : undefined, rcv: RCV, loans: LOANS.map(function (l) { return { who: l.who, a: l.a, rate: l.rate, t0: l.t0, name: l.name, int: fl(l.a * l.rate) }; }), parts: parts.map(function (z) { return { id: z.a.id, name: z.a.name, kind: z.a.kind, f: z.f, v: z.v, vCut: z.vCut || undefined  }; }), flowN: flowN,    ents: Object.keys(ENT).map(function (k) { var E = ENT[k]; return { id: E.id, name: E.name, founder: E.founder, t0: E.t0, defer: E.defer, paid: E.paid, cap: E.cap, costs: E.costs, prem: E.prem, disp: E.disp, nav: NAV(k, N) }; }) };
     }
     
     var MN = { gift: '증여', biz: '특례 증여(가업승계 · 조특법 §30의6)', burden: '부담부증여', sale: '매매(시가)', low: '저가양도', incorp: '현물출자 후 증여·양도 섞기', inherit: '상속 때 이 사람에게', keep: '그대로(상속 때 법정상속분)' };
@@ -7798,6 +8134,7 @@ var ISV = (function () {
     function best(M, plan, N) {
       var tried = 0, memo = {};
       function score(h) { var k = JSON.stringify(h); if (memo[k] !== undefined) return memo[k]; tried++; var r = run(M, plan, h, N, { fast: true }), v = r.total;
+        if (r.noSale && r.noSale.some(function (i) { var c = HW(h[i]); return !plan.sents[i].how && (c.m === 'sale' || c.m === 'low'); })) v = Infinity;   
         if (r.short.length) { var bad = r.short.some(function (z) { var auto = plan.sents.some(function (s, i) { var c = HW(h[i]); return !s.how && (c.m === 'sale' || c.m === 'low' || c.m === 'incorp'); }); return auto; }); if (bad) v = Infinity; }
         return (memo[k] = v); }
       var C = plan.sents.map(function (s) { return cands(M, s, N); }), open = C.map(function (c, i) { return c.length > 1 || c[0].m === 'incorp' ? i : null; }).filter(function (i) { return i !== null; });
@@ -7831,6 +8168,9 @@ var ISV = (function () {
         return Object.assign(r, { key: k ? 'plan' + k : 'base', name: pl.name, sents: pl.sents.map(function (s, i) { var h = HW(b.hows[i]); return Object.assign({}, s, { how: s.verb && s.verb !== 'give' ? s.verb : (h.m || s.how), when: h.when != null ? h.when : s.when, mix: h.mix || null, mixCheck: h.check || null, auto: !s.how && (!s.verb || s.verb === 'give'), whenAuto: !!s.wAuto }); }), tried: b.tried, alts: b.alts, rank: b.rank }); });
       var b0 = plans[0].total; plans.forEach(function (p) { p.save = b0 - p.total; });
       var mi = 0; plans.forEach(function (p, i) { if (p.total < plans[mi].total) mi = i; });
+      if (R.storyNetWarn && R.storyFamNet && plans.length > 1) { var ni = 0; plans.forEach(function (p, i) { if (p.famNet != null && (plans[ni].famNet == null || p.famNet > plans[ni].famNet)) ni = i; });
+        var pT = plans[mi], pN = plans[ni]; if (ni !== mi && pN.famNet != null && pT.famNet != null && pN.famNet - pT.famNet >= 1e7)
+          pT.risks.push({ lvl: '⚠', t: '세금 합은 이 안이 가장 적지만, ' + ((pN.sents || []).some(function (x) { return x.verb === 'buy' || x.verb === 'rent' || x.verb === 'incorp'; }) ? '산 재산·임대 수입과 세금을 일찍 내 잃는 이자' : '세금을 일찍 내 잃는 이자') + '까지 보면 「' + pN.name + '」 안이 가족에게 ' + eok(pN.famNet - pT.famNet) + ' 더 남는 재산이 많음(상속 때 가족 모두의 재산 − 채무 − 세금 · 대출 이자 포함)', law: '가정 : 남는 재산 = 같은 오름률·이자율로 상속 때까지 굴린 값 · 순위는 세금 합 기준 그대로', netBest: pN.key }); }   
       var trend = M.trendYears.map(function (n) { return { n: n, totals: list.map(function (pl, k) { return run(M, pl, plans[k].sents.map(function (s) { return { m: s.how, when: s.when, mix: s.mix }; }), n, { fast: true }).total; }) }; });
       return { story: true, date: M.date, N: N, plus1: M.plus1, decedent: M.decedent, people: M.people, assets: M.assets, plans: plans, best: plans[mi].key, bestName: plans[mi].name, trend: trend, defaults: M._D, heirs: plans[0].heirs, MN: MN, gbrIn: !!R.gbrInTotal && !R.storyNoGbr, mixMarket: !!R.mixMarket, corpHoldEst: !!R.corpHoldEst,
         kin: M.people.map(function (p) { return { id: p.id, toMe: p.id === M._me ? 'me' : M._K.rel(M._me, p.id).rel, fromMe: p.id === M._me ? 'me' : M._K.rel(p.id, M._me).rel }; }), rel: function (a, b) { return M._K.rel(a, b); } };
@@ -20532,3 +20872,15 @@ if (typeof ISV !== 'undefined' && ISV && ISV.R) ISV.R.storyInc = true;
 if (typeof ISV !== 'undefined' && ISV && ISV.R) ISV.R.storyNoGbr = true;
 
 if (typeof ISV !== 'undefined' && ISV && ISV.R) { ISV.R.storyHHY = true; ISV.R.storyAcqSep = true; }
+
+if (typeof ISV !== 'undefined' && ISV && ISV.R) ISV.R.storyNowNoFlow = true;
+
+if (typeof ISV !== 'undefined' && ISV && ISV.R) ISV.R.storyHoldCash = true;
+
+if (typeof ISV !== 'undefined' && ISV && ISV.R) { ISV.R.storyJbs = true; ISV.R.storyBasis = true; ISV.R.storyAcqShare = true; ISV.R.storyIn10Eq = true; ISV.R.storyErHalf = true; ISV.R.storyRent1H = true; ISV.R.storyPastCap = true; }
+
+if (typeof ISV !== 'undefined' && ISV && ISV.R) { ISV.R.storyHRent = true; ISV.R.storyLtv = 0.7;  ISV.R.storyLowBest = true;  ISV.R.storyYuryu = true;  ISV.R.storyAcqName = true;  }
+
+if (typeof ISV !== 'undefined' && ISV && ISV.R) { ISV.R.storyFundFlow = true; ISV.R.storyErPrev = true; ISV.R.storyNetOnce = true; ISV.R.storyEdgeWarn = true; ISV.R.storyDepFollow = true; ISV.R.storyFifo = true; ISV.R.storyPt27 = true; ISV.R.storyJbsYr = true; ISV.R.storyJbsElect = true; }
+
+if (typeof ISV !== 'undefined' && ISV && ISV.R) { ISV.R.storyFamNet = true; ISV.R.storyTaxFlow = true; ISV.R.storyFundInt = true; ISV.R.storyDebtInt = true; ISV.R.storyFamLtv = true; ISV.R.storyLtvImp = true; ISV.R.storyAllocCut = true; ISV.R.storyYr0 = true; ISV.R.storyGiftPay = true; ISV.R.storyNetWarn = true; ISV.R.storyLateSkip = true; ISV.R.storyInsRet = true; ISV.R.storyJbsReal = true; ISV.R.storyCashShort = true; }
