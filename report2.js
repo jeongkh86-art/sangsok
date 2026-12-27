@@ -413,7 +413,7 @@
     K.page(); TH.cover(K, M, R); K.page(); TH.toc(K, M, R.chs, 2, total);
     seq.forEach(function (q) { K.page(); if (q.divider) { TH.divider(K, q.divider, q.no, total, M); return; }
       var p = q.page, title = p.title + (q.cont ? ' (계속)' : ''), box = TH.chrome(K, Object.assign({}, p, { title: title, concl: q.cont ? null : p.concl }), q.no, total, M);
-      var bl = q.blocks, sumH = bl.reduce(function (a, b) { return a + b.h; }, 0), avail = box.bot - box.top, n = bl.length, gapMax = 0.42, gap = n > 1 ? Math.min(gapMax, (avail - sumH) / (n + 1)) : 0, rest = avail - sumH - gap * (n - 1), top = box.top + Math.max(0, rest / 2), y = top;
+      var bl = q.blocks, sumH = bl.reduce(function (a, b) { return a + b.h; }, 0), avail = box.bot - box.top, n = bl.length, gapMax = 0.42, gap = n > 1 ? Math.min(gapMax, (avail - sumH) / (n + 1)) : 0, rest = avail - sumH - gap * (n - 1), top = box.top, y = top;   
       bl.forEach(function (b) { b.draw(box.x, y, box.w); y += b.h + gap; });
       margins.push({ no: q.no, title: title, top: +(top - box.top).toFixed(3), bottom: +(box.bot - (y - gap)).toFixed(3), avail: +avail.toFixed(3) }); });
     if (TH.closing) { K.page(); TH.closing(K, M, total); }
