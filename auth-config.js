@@ -1,0 +1,1 @@
+window.SP2_AUTH={firebase:{apiKey:"AIzaSyB_BBqF8WDpCqMTP2io2xN1biB5MUGJXT0",authDomain:"sangsok-6e47b.firebaseapp.com",projectId:"sangsok-6e47b",appId:"1:383566571297:web:9c4ce787f9b6b54f33c060"},emulator:""};
