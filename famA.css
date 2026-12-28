@@ -781,3 +781,5 @@ html .gx-db.no-d .gx-db-c{grid-template-rows:70px 6px}html .gx-db.no-u .gx-db-c{
 .b2dl-t small{font-size:12px;color:var(--ink3);font-weight:700}.b2dl-t small.on{color:var(--ink);text-decoration:underline}
 .b2dl-t b{font-size:12px;font-weight:700;white-space:nowrap;letter-spacing:-.2px}.b2dl-t b.dt{color:var(--risk,#B3261E)}.b2dl-t b.de{color:var(--navy,#1F3A68)}
 .b2dl-t .h{font-size:12px;font-weight:700;text-align:left;color:var(--ink2)}.b2dl-t .h.dt{color:var(--risk,#B3261E)}.b2dl-t .h.de{color:var(--navy,#1F3A68)}
+/* 재산 줄: 산 값·산 날·거주한 기간 */
+.s-acq{gap:6px 12px}.s-acq .s-sh{white-space:nowrap}html .s-acq .s-sh input.ymd{width:7em}html .s-acq .s-sh input.yr{width:3.4em}
