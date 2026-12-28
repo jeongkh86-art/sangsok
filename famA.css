@@ -701,6 +701,15 @@ svg.pt .pt-ihb{fill:#E7EFEA}
 .gx-leg.p3l-leg i.b{background:#A3ABA5}.gx-leg.p3l-leg i.c{background:#153F30}.gx-leg.p3l-leg i.o{background:none;height:0;width:14px;border-radius:0;border-top:3px dashed #3F7D63;vertical-align:3px}
 .p3l-sum{margin:8px 0 4px;padding:10px 12px;border-radius:14px;background:#EEF5F0;font-size:13.5px;color:var(--ink);line-height:1.55;word-break:keep-all}
 .p3l-sum b.c{color:#153F30}.p3l-sum b.o{color:#3F7D63}
+
+.p3s3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 4px}
+.p3s3>div{display:flex;flex-direction:column;align-items:center;text-align:center;padding:10px 4px;border-radius:12px;background:#F4F6F4;border-top:4px solid #A3ABA5;min-width:0}
+.p3s3>div.c{border-top-color:#153F30;background:#EEF5F0}.p3s3>div.o{border-top-color:#3F7D63;background:#EEF5F0}
+.p3s3 small{font-size:13.5px;font-weight:700;color:var(--ink);word-break:keep-all}
+.p3s3 .tg{font-size:12px;color:var(--ink3);word-break:keep-all}
+.p3s3 b{font-size:19px;line-height:1.35;margin-top:4px;color:var(--ink);white-space:nowrap}
+.p3s3 em{font-style:normal;font-size:13px;font-weight:700;white-space:nowrap;color:var(--ink3)}
+.p3s3 em.dn{color:#1F5FBF}.p3s3 em.up{color:var(--risk,#B3261E)}
 .p3t{display:grid;grid-template-columns:1fr 1fr;margin:18px 0 6px;border-bottom:2px solid #D3E5DA}
 .p3t button{min-height:42px;border:0;background:transparent;font:inherit;font-size:14px;font-weight:700;color:var(--ink3);cursor:pointer;box-shadow:inset 0 -3px 0 transparent;margin-bottom:-2px}
 .p3t button[aria-pressed=true]{color:#153F30;box-shadow:inset 0 -3px 0 #153F30}
@@ -781,5 +790,5 @@ html .gx-db.no-d .gx-db-c{grid-template-rows:70px 6px}html .gx-db.no-u .gx-db-c{
 .b2dl-t small{font-size:12px;color:var(--ink3);font-weight:700}.b2dl-t small.on{color:var(--ink);text-decoration:underline}
 .b2dl-t b{font-size:12px;font-weight:700;white-space:nowrap;letter-spacing:-.2px}.b2dl-t b.dt{color:var(--risk,#B3261E)}.b2dl-t b.de{color:var(--navy,#1F3A68)}
 .b2dl-t .h{font-size:12px;font-weight:700;text-align:left;color:var(--ink2)}.b2dl-t .h.dt{color:var(--risk,#B3261E)}.b2dl-t .h.de{color:var(--navy,#1F3A68)}
-/* 재산 줄: 산 값·산 날·거주한 기간 */
+
 .s-acq{gap:6px 12px}.s-acq .s-sh{white-space:nowrap}html .s-acq .s-sh input.ymd{width:7em}html .s-acq .s-sh input.yr{width:3.4em}
