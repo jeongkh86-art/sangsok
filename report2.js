@@ -163,7 +163,7 @@
   function readP3(D) {
     var c = $('cP3'), S = root.ISV2_UI.state(), q = S.p3 || {}, P = D.p3 = {}; if (!c) return;
     P.n = q.n; P.mode = q.mode; P.head = clean((c.querySelector('.gx-h') || {}).textContent || '');
-    P.cap = clean((c.querySelector('.p3t-cap') || {}).textContent || ''); P.how = (P.cap.match(/방법 : ([^·]+?)(?: 최적과 같음)?(?: · |$)/) || [])[1] || '';
+    P.cap = clean((c.querySelector('.p3t-cap') || {}).textContent || ''); P.how = (P.cap.match(/방법 : (.+?)(?: 최적과 같음)?(?: · |$)/) || [])[1] || '';
     P.two = !!c.querySelector('[data-act=p3Two][aria-pressed=true]');
     P.sel = { base: K('p3.sel.base', c), cust: K('p3.sel.cust', c), opt: K('p3.sel.opt', c), optD: K('p3.sel.d.opt', c), optN: clean((c.querySelector('#p3S3 .o small') || {}).textContent || '') };
     P.line = {}; ['b', 'o', 'c'].forEach(function (s) { P.line[s] = [5, 10, 15, 20, 25, 30].map(function (y) { var e = c.querySelector('[data-k="p3.ln.' + s + '.' + y + '"]'); var w = e && e.getAttribute('data-won'); return w != null && w !== '' ? +w : null; }); });
