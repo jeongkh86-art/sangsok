@@ -287,7 +287,7 @@
         blocks: [{ type: 'table', head: ['시기', '납부자', '세목', '납부세액'], rows: rows6, merge: [0], align: ['c', 'l', 'l', 'r'] },
           { type: 'note', lines: ['증여세 신고기한 = 증여일이 속하는 달의 말일부터 3개월', '상속세 신고기한 = 상속개시일이 속하는 달의 말일부터 6개월', '양도소득세 예정신고기한 = 양도일이 속하는 달의 말일부터 2개월'] }] }); }
     if (D.asm && D.asm.length) { var seenA = {}, ar = D.asm.map(asmRow).filter(function (r) { var k = r.join('|'); if (seenA[k]) return false; seenA[k] = 1; return true; }).sort(function (a, b) { return CATS.indexOf(a[0]) - CATS.indexOf(b[0]); });
-      pg(c6, { title: '가정 및 조건', concl: [{ t: '입력하지 않은 칸 ' + D.asm.length + '개 = 가정값으로 계산 / ' }, hi('세법 = 올해 세법 그대로')], blocks: [{ type: 'table', head: ['구분', '항목', '가정'], rows: ar, merge: [0], align: ['c', 'l', 'l'], fs: 12, widths: [0.12, 0.33, 0.55] }] }); }
+      pg(c6, { title: '가정 및 조건', concl: [{ t: '입력하지 않은 칸 ' + D.asm.length + '개 = 가정값으로 계산 / ' }, hi('세법 = 각 연도 세법 반영')], blocks: [{ type: 'table', head: ['구분', '항목', '가정'], rows: ar, merge: [0], align: ['c', 'l', 'l'], fs: 12, widths: [0.12, 0.33, 0.55] }] }); }
     
     (SP2R.extra || []).forEach(function (f) { try { f(D, { ch: ch, pg: pg, T: T, V: V, hi: hi, opt: opt }); } catch (e) { if (root.console) console.warn(e); } });
     
