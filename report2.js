@@ -177,6 +177,7 @@
     P.gN = K('p3.g.@inh.grp', c);
     var m = P.mode === 'cust' && q.how ? q.how : P.rkM[0] || ''; P.m = m; P.d = m ? [5, 10, 15, 20, 25, 30].map(function (y) { return K('p3.d.' + m + '.' + y, c); }) : [];
     P.st = [].slice.call(c.querySelectorAll('.gx-st')).map(function (e) { var s = e.querySelector('small'), b = e.querySelector('b'); return [s ? clean(s.textContent) : '', b ? clean(b.textContent) : '']; });
+    P.dep = (c.querySelector('.p3t-cap ~ .p3-dep') ? clean(c.querySelector('.p3t-cap ~ .p3-dep').innerText || c.querySelector('.p3t-cap ~ .p3-dep').textContent) : '').replace(/갚음/g, '상환').replace(/갚을 돈/g, '상환 자금').replace(/\s+/g, ' ');
     P.hint = [].slice.call(c.querySelectorAll('.hint')).map(function (e) { return clean(e.textContent); });
     P.asset = (P.head.split('—')[1] || '').replace('이 재산 하나만 넘길 때', '').trim();
   }
@@ -260,7 +261,7 @@
     if (P.sch) pg(c4, { title: '수증자별 연도별 납부 일정', concl: [{ t: kids.map(function (g) { return famName(g[0], D) + ' ' + T(g[1]); }).join(', ') + (P.gN ? ' / ' : '') }, hi(P.gN ? '상속인 연대납부 ' + T(P.gN) : '')],
       kf: P.g.slice(0, 3).map(function (g, i) { return [famName(g[0], D) + (g[0] === '@inh' ? '' : ' 납부 합계'), T(g[1]), i === 0]; }),
       blocks: [{ type: 'table', head: P.sch[0], rows: P.sch.slice(1).map(function (r) { return r.map(function (x, i) { return i ? x : x.replace(' · 상속', '(상속)'); }); }), align: P.sch[0].map(function (h, i) { return i ? 'c' : 'l'; }), fs: 12 },
-        { type: 'note', lines: ['칸 = 그 해 납부세액, 세목 · 상속개시 칸 = 상속세, 상속 취득세 분담액', '연부연납 = 상속세, 증여세 2천만 초과 시 신청(가산금 = 세액 합계 포함)'] }] });
+        { type: 'note', lines: ['칸 = 그 해 납부세액, 세목 · 상속개시 칸 = 상속세, 상속 취득세 분담액', '연부연납 = 상속세, 증여세 2천만 초과 시 신청(가산금 = 세액 합계 포함)'].concat(P.dep ? [P.dep] : []) }] });
     if (P.fam && P.fam.length) pg(c4, { title: (P.mode === 'cust' ? '고객 선택' : '엔진 최적') + ' 방법 세목 구성', concl: [{ t: mname + ' 세액 합계 ' + T(P.total) + (P.all2 ? ' / ' : '') }, hi(P.all2 ? '2차 상속 포함 ' + T(P.all2) : '')],
       kf: [['세액 합계', T(P.total), 1], ['2차 상속세', T(P.tax2)], ['2차 상속 포함 합계', T(P.all2)]],
       blocks: [{ type: 'bars', title: '세목별 세액', rows: P.fam.map(function (f) { return { lab: f[0], txt: T(f[1]), v: V(f[1]) }; }) }, { type: 'note', lines: ['세목 = 이전 시 세액 + 보유기간 보유세, 소득세 + 상속개시 시 상속세, 상속 취득세, 연부연납 가산금'] }] });
