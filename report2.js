@@ -170,16 +170,21 @@
     P.base = [5, 10, 15, 20, 25, 30].map(function (y) { return K('p3.base.' + y, c); });
     P.fam = KS('p3.f.', c).map(function (k) { return [k.slice(5), K(k, c)]; });
     P.total = K('p3.total', c); P.all2 = K('p3.all2', c); P.tax2 = K('p3.tax2', c); P.best = K('p3.best', c);
-    P.rkT = tbl(c.querySelector('.p3-rk table') || tblOf(c, 'p3.rk.'));
+    P.rkT = tbl(c.querySelector('.p3-rk table') || tblOf(c, 'p3.rk.')); if (P.rkT) P.rkT = P.rkT.map(function (r) { return r.map(function (x) { return String(x).replace(/\s*⚠/g, '').replace(/\s*1위와 0\.5% 이내/, ''); }); });
     P.rkM = [].slice.call((tblOf(c, 'p3.rk.') || document.createElement('table')).rows).slice(1).map(function (r) { var e = r.querySelector('[data-k^="p3.rk."]'); return e ? e.getAttribute('data-k').replace(/^p3\.rk2?\./, '').replace(/~.*$/, '') : ''; });
     P.cmp = tbl(c.querySelector('table.gx-cmp')); P.sch = tbl(c.querySelector('table.gx-sch')); P.rd = tbl(c.querySelector('table.gx-rd'));
     P.g = KS('p3.g.', c).filter(function (k) { return /\.sum$/.test(k); }).map(function (k) { return [k.slice(5, -4), K(k, c)]; });
     P.gN = K('p3.g.@inh.grp', c);
     var m = P.mode === 'cust' && q.how ? q.how : P.rkM[0] || ''; P.m = m; P.d = m ? [5, 10, 15, 20, 25, 30].map(function (y) { return K('p3.d.' + m + '.' + y, c); }) : [];
     P.st = [].slice.call(c.querySelectorAll('.gx-st')).map(function (e) { var s = e.querySelector('small'), b = e.querySelector('b'); return [s ? clean(s.textContent) : '', b ? clean(b.textContent) : '']; });
-    var de = c.querySelector('.p3t-cap ~ .p3-dep'); P.dep = (de ? clean(de.innerText || de.textContent) : '').replace(/갚음/g, '상환').replace(/갚을 돈/g, '상환 자금').replace(/\s+/g, ' ');   
+    var de = c.querySelector('.p3t-cap ~ .p3-dep, .p3t-cap ~ .p3hid .p3-dep'); P.dep = (de ? clean(de.innerText || de.textContent) : '').replace(/갚음/g, '상환').replace(/갚을 돈/g, '상환 자금').replace(/\s+/g, ' ');   
     P.hint = [].slice.call(c.querySelectorAll('.hint')).map(function (e) { return clean(e.textContent); });
-    P.asset = (P.head.split('—')[1] || '').replace('이 재산 하나만 넘길 때', '').trim();
+    P.asset = (P.head.split('—')[1] || '').replace(/이 재산 하나만 넘길 때|고른 재산 \d+개/, '').trim();
+    var pf = c.querySelector('[data-act=p3Focus][aria-pressed=true]'), cbE = c.querySelector('#p3Combo');
+    P.tgt = pf ? clean(pf.textContent) : P.asset;
+    P.items = [].slice.call(c.querySelectorAll('table.p3m tbody tr')).map(function (r) { var b = r.cells[2].querySelector('b'), d = r.cells[2].querySelector('div'); return [clean((r.cells[0].querySelector('button') || {}).textContent), clean((r.cells[0].querySelector('.hint') || {}).textContent).replace(/^.* 몫 /, ''), clean(r.cells[1].textContent), b ? clean(b.textContent) : '—', d ? clean(d.textContent).replace(/^▼/, '△').replace(/^▲/, '+') : '—']; });
+    P.combo = K('p3.combo', c); P.comboB = K('p3.combo.base', c); P.comboT = cbE && cbE.firstChild ? clean(cbE.firstChild.textContent) : '';
+    P.comboD = cbE ? clean((cbE.querySelector('.dn, .up') || {}).textContent || '').replace(/[()]/g, '').replace(/^▼/, '△').replace(/^▲/, '+') : '';
   }
   SP2R.gather = gather;
 
@@ -188,7 +193,7 @@
   function V(x) { return x && x.won != null && x.won !== '' ? +x.won : 0; }
   function neg(t) { return String(t || '').replace(/^[−-]\s?/, '△').replace(/^▼\s?/, '△'); }
   function hi(t) { return { t: t, hi: true }; }
-  function famName(id, D) { var p = (D.ppl || []).filter(function (x) { return x.id === id; })[0]; return p ? p.name : id === '@inh' ? '상속인 연대' : id; }
+  function famName(id, D) { var p = (D.ppl || []).filter(function (x) { return x.id === id; })[0]; return p ? p.name : id === '@inh' ? '상속인 연대' : /^C\d+$/.test(id) ? '새 법인' : id; }
   
   function shortStep(lab) { var L = String(lab || '').split('\n'), h = L[0].trim();
     if (/일괄공제/.test(h)) return h + '(기초공제 + 인적공제, 5억 중 큰 금액)';
@@ -213,8 +218,8 @@
     if (P.sel.opt) bars1.push({ lab: '엔진 최적' + (P.mode !== 'cust' ? ' : ' + mname : P.sel.optN ? ' : ' + P.sel.optN : ''), txt: T(P.sel.opt) + (dN && P.mode !== 'cust' ? '(' + neg(dN.t) + ')' : P.sel.optD ? neg(P.sel.optD.t.replace(/^\(/, '')).replace(/^/, '(') : ''), v: V(P.sel.opt), hi: P.mode !== 'cust' });
     pg(c1, { title: '핵심 요약', concl: [{ t: '오늘 상속개시 시 세액 합계 ' + T(N.total) + ' → ' + n + '년 후 현상유지 ' + T(P.sel.base) + ' / ' }, hi((P.mode === 'cust' ? '고객 선택 ' : '최소 세부담 = ') + mname + ', ' + T(selV) + (dN && dN.t && dN.t !== '—' ? '(' + neg(dN.t) + ')' : ''))],
       kf: [],   
-      blocks: [SUM1, { type: 'bars', title: n + '년 후 상속개시 · 세액 합계(' + two + ')', rows: bars1 },
-        { type: 'note', lines: ['세액 = 계산 엔진(상속세, 증여세, 양도소득세, 취득세, 보유세, 법인세) 값 그대로', '세액 합계 = 이전 시 세액 + 보유기간 보유세, 소득세 + 상속개시 시 상속세' + (P.two ? ' + 2차 상속세' : '') + ' + 대출이자(순위 비교값)', '가정 = 부록 「가정 및 조건」 표'] }] });
+      blocks: [SUM1, { type: 'bars', title: n + '년 후 상속개시 · 세금, 이자 합(' + two + ')', rows: bars1 },
+        { type: 'note', lines: ['이전 대상 = ' + (P.items && P.items.length > 1 ? P.items.map(function (x) { return x[0]; }).join(', ') + (P.combo ? '(합산 세금, 이자 합 ' + T(P.combo) + ', ' + (P.comboD || '') + ')' : '') + ' · 위 막대 = ' + P.tgt + ' 단독' : P.tgt || '—'), '세액 = 계산 엔진(상속세, 증여세, 양도소득세, 취득세, 보유세, 법인세) 값 그대로', '세금, 이자 합 = 이전 시 세액 + 보유기간 보유세, 소득세 + 상속개시 시 상속세' + (P.two ? ' + 2차 상속세' : '') + ' + 대출이자(순위 기준)', '가정 = 부록 「가정 및 조건」 표'] }] });
     
     var c2 = ch('현황'), decP = (D.ppl || []).filter(function (p) { return p.dec; })[0];
     var heirN = (D.ppl || []).filter(function (p) { return p.heir; }).length;
@@ -241,33 +246,36 @@
         N.sumT ? { type: 'table', head: ['오늘 상속개시 시 세목', '세액'], rows: N.sumT, align: ['l', 'r'], hiLast: true } : null,
       ].filter(Boolean) });
     
-    var c4 = ch('이전 플랜 비교');
-    if (P.rkT) { var rk = P.rkT, hd = rk[0], iT = hd.indexOf('합계'), i2 = hd.indexOf('2차 포함 합'), iB = hd.indexOf('순위 기준 합'), iG = hd.indexOf('증여세');
+    var c4 = ch('이전 플랜 비교'), tg = P.tgt ? ' : ' + P.tgt : '';
+    if (P.items && P.items.length > 1 && P.combo) pg(c4, { title: '이전 대상 재산 합산 결과', concl: [{ t: '재산 ' + P.items.length + '개 합산, 세금, 이자 합 ' + T(P.combo) + ' / ' }, hi('현상유지 ' + T(P.comboB) + ' 대비 ' + (P.comboD || '—'))],
+      kf: [['합산 세금, 이자 합', T(P.combo), 1], ['현상유지 세금, 이자 합', T(P.comboB)], ['현상유지 대비', P.comboD || '—']],
+      blocks: [{ type: 'table', title: '재산별 단독 이전 시 최적 방법', head: ['재산', '평가액', '방법, 이전 비율', '세금, 이자 합', '현상유지 대비'], rows: P.items, align: ['l', 'r', 'l', 'r', 'r'], fs: 12 }, { type: 'table', title: '합산 최소안', head: ['이전 순서와 방법', '세금, 이자 합', '현상유지 대비'], rows: [[P.comboT, T(P.combo), P.comboD || '—']], align: ['l', 'r', 'r'], fs: 12 }, { type: 'note', lines: ['합산 = 한 안에 함께 넣어 재계산한 값(재산별 절감액의 단순 합계 아님)', '다음 쪽부터 = ' + P.tgt + ' 단독 이전 기준'] }] });
+    if (P.rkT) { var rk = P.rkT, hd = rk[0], iT = hd.indexOf('합계'), i2 = hd.indexOf('2차 포함 합'), iB = hd.indexOf('순위 기준 합'), iG = hd.indexOf('증여세'), iR = hd.indexOf('순위 기준 합'), iV = iR > 0 ? iR : P.two && i2 > 0 ? i2 : iT, vLab = iR > 0 ? '세금, 이자 합' : '세액 합계';
       var kidTxt = kids.length ? kids.map(function (g) { return famName(g[0], D) + ' ' + T(g[1]); }).join(', ') : '';
-      var decId = ((D.ppl || []).filter(function (p) { return p.dec; })[0] || {}).id, rcv = kids.filter(function (g) { return g[0] !== decId; }), dT = P.mode !== 'cust' || P.rkM[0] === P.m ? dN : P.sel.optD ? { t: P.sel.optD.t.replace(/[()]/g, '') } : null; kidTxt = rcv.map(function (g) { return famName(g[0], D) + ' ' + T(g[1]); }).join(', ');    var iK = P.rkM.indexOf(P.m);    var rows4 = rk.slice(1).map(function (r, i) { return { lab: r[0].replace(/^\d+\.\s*/, ''), txt: (iB > 0 ? r[iB] : P.two && i2 > 0 ? r[i2] : r[iT]) + (i === iK && kidTxt ? '(' + kidTxt + ')' : ''), v: 0, raw: iB > 0 ? r[iB] : P.two && i2 > 0 ? r[i2] : r[iT], hi: i === 0 }; });
+      var decId = ((D.ppl || []).filter(function (p) { return p.dec; })[0] || {}).id, rcv = kids.filter(function (g) { return g[0] !== decId; }), dT = P.mode !== 'cust' || P.rkM[0] === P.m ? dN : P.sel.optD ? { t: P.sel.optD.t.replace(/[()]/g, '') } : null; kidTxt = rcv.map(function (g) { return famName(g[0], D) + ' ' + T(g[1]); }).join(', ');    var iK = P.rkM.indexOf(P.m);    var rows4 = rk.slice(1).map(function (r, i) { return { lab: r[0].replace(/^\d+\.\s*/, ''), txt: (iB > 0 ? r[iB] : r[iV]) + (i === iK && kidTxt && kidTxt.length < 26 ? '(' + kidTxt + ')' : ''), v: 0, raw: iB > 0 ? r[iB] : r[iV], hi: i === 0 }; });
       rows4.unshift({ lab: '현상유지', txt: T(P.sel.base) + '(기준)', raw: T(P.sel.base) });
       var wide = hd.length > 10, wT = null; if (wide) { var hs = [hd.slice()].concat(rk.slice(1).map(function (r, i) { var a = r.slice(); if (i === iK && iG > 0 && kidTxt) a[iG] += '\n(' + kidTxt + ')'; return a; })); wT = { head: ['세목'].concat(hs.slice(1).map(function (r) { return r[0]; })), rows: hd.slice(1).map(function (h, j) { return [h === '2차 포함 합' ? '2차 포함 합계' : h].concat(hs.slice(1).map(function (r) { return r[j + 1]; })); }).filter(function (r) { return r.slice(1).some(function (x) { return x && x !== '—'; }); }) }; }   
       var nt4 = { type: 'note', lines: ['증여세 = 수증자 증여세 합계(사전증여, 특정법인 증여의제 포함)', '괄호 = 수증자가 상속개시 전까지 내는 세액(증여세, 취득세 등), 남은 증여세 연부연납분 = 상속개시 시 납부'] };
-      pg(c4, { title: '방법별 세액 합계 순위', concl: [{ t: '1순위 ' + (rows4[1] ? rows4[1].lab : '—') + ', 세액 합계 ' + (rows4[1] ? rows4[1].raw : '—') + ' / ' }, hi('현상유지 ' + T(P.sel.base) + ' 대비 ' + (dT ? neg(dT.t) : '—'))],
-        kf: hd.length > 8 && !wide ? [] : [['1순위 세액 합계', rows4[1] ? rows4[1].raw : '—', 1, rows4[1] ? rows4[1].lab : ''], ['현상유지 세액 합계', T(P.sel.base)]],   
+      pg(c4, { title: '방법별 ' + vLab + ' 순위' + tg, concl: [{ t: '1순위 ' + (rows4[1] ? rows4[1].lab : '—') + ', ' + vLab + ' ' + (rows4[1] ? rows4[1].raw : '—') + ' / ' }, hi('현상유지 ' + T(P.sel.base) + ' 대비 ' + (dT ? neg(dT.t) : '—'))],
+        kf: hd.length > 8 && !wide ? [] : [['1순위 ' + vLab, rows4[1] ? rows4[1].raw : '—', 1, rows4[1] ? rows4[1].lab : ''], ['현상유지 ' + vLab, T(P.sel.base)]],   
         blocks: [{ type: 'bars', title: n + '년 후 상속개시 · ' + two, rows: rows4, parse: true },
           wide ? null : { type: 'table', head: hd.map(function (h) { return h === '순위 · 방법' ? '순위, 방법' : h === '2차 포함 합' ? '2차 포함\n합계' : h; }), rows: rk.slice(1).map(function (r, i) { var a = r.slice(); if (i === iK && iG > 0 && kidTxt) a[iG] = a[iG] + (kidTxt.length > 14 ? rcv.map(function (g) { return '\n(' + famName(g[0], D) + ' ' + T(g[1]) + ')'; }).join('') : '\n(' + kidTxt + ')'); return a; }),    align: hd.map(function (h, i) { return i ? 'r' : 'l'; }), fs: 12 },
-          nt4].filter(Boolean) });
-      if (wT) pg(c4, { title: '방법별 세목별 세액', concl: [{ t: n + '년 후 상속개시, ' }, hi('1순위 ' + (rows4[1] ? rows4[1].lab + ' ' + rows4[1].raw : '—'))], kf: [], blocks: [{ type: 'table', head: wT.head, rows: wT.rows, align: wT.head.map(function (h, i) { return i ? 'r' : 'l'; }), fs: 12, hiLast: true, pad: wT.rows.length > 11 ? 0.045 : 0.08 }] }); }
-    if (P.cmp) pg(c4, { title: '상속개시 시점별 현상유지 대비 세액', concl: [{ t: '현상유지 세액 합계 ' + T(P.base[0]) + '(5년 후) → ' + T(P.base[5]) + '(30년 후) / ' }, hi(mname + ' ' + n + '년 후 ' + (dN ? neg(dN.t) : '—'))],
+          wide ? null : nt4].filter(Boolean) });
+      if (wT) pg(c4, { title: '방법별 세목별 세액' + tg, concl: [{ t: n + '년 후 상속개시, ' }, hi('1순위 ' + (rows4[1] ? rows4[1].lab + ' ' + rows4[1].raw : '—'))], kf: [], blocks: [{ type: 'table', head: wT.head, rows: wT.rows, align: wT.head.map(function (h, i) { return i ? 'r' : 'l'; }), fs: 12, hiLast: true, pad: wT.rows.length > 11 ? 0.045 : 0.08 }, nt4] }); }
+    if (P.cmp) pg(c4, { title: '상속개시 시점별 현상유지 대비 세액' + tg, concl: [{ t: '현상유지 세금, 이자 합 ' + T(P.base[0]) + '(5년 후) → ' + T(P.base[5]) + '(30년 후) / ' }, hi(mname + ' ' + n + '년 후 ' + (dN ? neg(dN.t) : '—'))],
       kf: [[n + '년 후 현상유지', T(P.sel.base)], [n + '년 후 ' + (P.mode === 'cust' ? '고객 선택' : '엔진 최적'), T(selV), 1]],
-      blocks: [{ type: 'line', title: '세액 합계(' + two + ') 시점별', xs: ['5년 후', '10년 후', '15년 후', '20년 후', '25년 후', '30년 후'], series: [{ name: '현상유지', vals: P.line.b, txt: P.base.map(T), col: 'sub' }].concat(P.line.c.some(function (v) { return v != null; }) ? [{ name: '고객 선택', vals: P.line.c, col: 'red', main: P.mode === 'cust' }] : []).concat([{ name: '엔진 최적', vals: P.line.o, main: P.mode !== 'cust', mark: [5, 10, 15, 20, 25, 30].indexOf(+n), markTxt: T(selV) }]), h: 2.1 },
-        { type: 'table', head: P.cmp[0].map(function (h) { return h.replace(' · ', ', '); }), rows: P.cmp.slice(1).filter(function (r) { return r.slice(1).some(function (x) { return x && x !== '—'; }); }), align: P.cmp[0].map(function (h, i) { return i ? 'r' : 'l'; }), hiRow: 0 }] });
-    if (P.rd) pg(c4, { title: '회차별 이전 및 수증자 납부액', concl: [{ t: (P.cap.match(/회차[^·]*/) || [''])[0] || '회차별 이전 몫, 수증자 납부세액' }], kf: P.g.slice(0, 3).map(function (g, i) { return [famName(g[0], D) + ' 상속개시 전 납부', T(g[1]), i === 0]; }),
+      blocks: [{ type: 'line', title: '세금, 이자 합(' + two + ') 시점별', xs: ['5년 후', '10년 후', '15년 후', '20년 후', '25년 후', '30년 후'], series: [{ name: '현상유지', vals: P.line.b, txt: P.base.map(T), col: 'sub' }].concat(P.line.c.some(function (v) { return v != null; }) ? [{ name: '고객 선택', vals: P.line.c, col: 'red', main: P.mode === 'cust' }] : []).concat([{ name: '엔진 최적', vals: P.line.o, main: P.mode !== 'cust', mark: [5, 10, 15, 20, 25, 30].indexOf(+n), markTxt: T(selV) }]), h: 2.1 },
+        { type: 'table', head: P.cmp[0].map(function (h) { return h.replace(' · ', ', '); }), rows: P.cmp.slice(1).filter(function (r) { return r.slice(1).some(function (x) { return x && x !== '—'; }); }).map(function (r) { return r.map(function (x, i) { return i ? String(x || '').replace(/^[−-]\s*(?=\d)/, '△').replace(/^\+\s+/, '+') : x; }); }), align: P.cmp[0].map(function (h, i) { return i ? 'r' : 'l'; }), hiRow: 0 }] });
+    if (P.rd) pg(c4, { title: '회차별 이전 및 수증자 납부액' + tg, concl: [{ t: (P.cap.match(/회차[^·]*/) || [''])[0] || '회차별 이전 몫, 수증자 납부세액' }], kf: P.g.slice(0, 3).map(function (g, i) { return [famName(g[0], D) + ' 상속개시 전 납부', T(g[1]), i === 0]; }),
       blocks: [{ type: 'table', head: P.rd[0].map(function (h) { return h.replace(/ · /g, ', '); }), rows: P.rd.slice(1), align: P.rd[0].map(function (h, i) { return i ? 'c' : 'l'; }), fs: 12 },
         { type: 'note', lines: ['받은 몫 = 회차별 수증자 지분, 낼 세금 = 그 회차 증여세(양도 시 양도소득세)', '가진 돈 = 수증자 자금출처(보유 현금 + 연 소득 누적)'] }] });
-    if (P.sch) pg(c4, { title: '수증자별 연도별 납부 일정', concl: [{ t: (kids.length ? '상속개시 전 납부 ' : '') + kids.map(function (g) { return famName(g[0], D) + ' ' + T(g[1]); }).join(', ') + (P.gN ? ' / ' : '') }, hi(P.gN ? '상속인 연대납부 ' + T(P.gN) : '')],
+    if (P.sch) pg(c4, { title: '수증자별 연도별 납부 일정' + tg, concl: [{ t: (kids.length ? '상속개시 전 납부 ' : '') + kids.map(function (g) { return famName(g[0], D) + ' ' + T(g[1]); }).join(', ') + (P.gN ? ' / ' : '') }, hi(P.gN ? '상속인 연대납부 ' + T(P.gN) : '')],
       kf: P.g.slice(0, 3).map(function (g, i) { return [famName(g[0], D) + (g[0] === '@inh' ? '' : ' 상속개시 전 납부'), T(g[1]), i === 0]; }),
       blocks: [{ type: 'table', head: P.sch[0], rows: P.sch.slice(1).map(function (r) { return r.map(function (x, i) { return i ? x : x.replace(' · 상속', '(상속)'); }); }), align: P.sch[0].map(function (h, i) { return i ? 'c' : 'l'; }), fs: 12 },
         { type: 'note', lines: ['칸 = 그 해 납부세액, 세목 · 상속개시 칸 = 상속세, 상속 취득세 분담액', '연부연납 = 상속세, 증여세 2천만 초과 시 신청(가산금 = 세액 합계 포함)'].concat(P.dep ? [P.dep] : []) }] });
-    if (P.fam && P.fam.length) pg(c4, { title: (P.mode === 'cust' ? '고객 선택' : '엔진 최적') + ' 방법 세목 구성', concl: [{ t: mname + ' 세액 합계 ' + T(P.total) + (P.all2 ? ' / ' : '') }, hi(P.all2 ? '2차 상속 포함 ' + T(P.all2) : '')],
-      kf: [['세액 합계', T(P.total), 1], ['2차 상속세', T(P.tax2)], ['2차 상속 포함 합계', T(P.all2)]],
-      blocks: [{ type: 'bars', title: '세목별 세액', rows: P.fam.map(function (f) { return { lab: f[0], txt: T(f[1]), v: V(f[1]) }; }) }, { type: 'note', lines: ['세목 = 이전 시 세액 + 보유기간 보유세, 소득세 + 상속개시 시 상속세, 상속 취득세, 연부연납 가산금'] }] });
+    if (P.fam && P.fam.length) pg(c4, { title: (P.mode === 'cust' ? '고객 선택' : '엔진 최적') + ' 방법 세목 구성' + tg, concl: [{ t: mname + ' 세액 합계 ' + T(P.total) + (P.all2 ? ' / ' : '') }, hi(P.all2 ? (P.two ? '2차 상속 포함 ' : '참고 : 2차 상속 포함 ') + T(P.all2) : '')],
+      kf: (P.two ? [['세액 합계(이번 상속까지)', T(P.total)], ['2차 상속세', T(P.tax2)], ['2차 상속 포함 합계', T(P.all2), 1]] : [['세액 합계(이번 상속까지)', T(P.total), 1], ['참고 : 2차 상속세', T(P.tax2)]]).concat(V(selV) !== V(P.two && P.all2 ? P.all2 : P.total) ? [['세금, 이자 합', T(selV)]] : []),
+      blocks: [{ type: 'bars', title: '세목별 세액', rows: P.fam.map(function (f) { return { lab: f[0], txt: T(f[1]), v: V(f[1]) }; }) }, { type: 'note', lines: ['세목 = 이전 시 세액 + 보유기간 보유세, 소득세 + 상속개시 시 상속세, 상속 취득세, 연부연납 가산금' + (P.two && V(P.tax2) > 0 ? ' + 2차 상속세' : '')] }] });
     
     if (B && B.cmp) { var c5 = ch('신규 취득 비교'), ex = B.ex ? '예시 : ' : '', bc = B.cmp, ws = bc.slice(1).map(function (r) { return r[0]; }), yi = bc[0].indexOf(n + '년 후');
       var tt = [['상속개시 시점'].concat(ws)].concat(bc[0].slice(1).map(function (y, j) { return [y].concat(bc.slice(1).map(function (r) { return (r[j + 1] || '').replace(/\n/g, ' '); })); }));
@@ -287,7 +295,7 @@
     var c6 = ch('실행 일정');
     if (P.sch) { var yrs = P.sch[0].slice(1), rows6 = [];
       yrs.forEach(function (y, j) { P.sch.slice(1).forEach(function (r) { var v = r[j + 1]; if (!v) return; var L = v.split('\n'); rows6.push([y, r[0].replace(' · 상속', '(상속)'), L.slice(1).join(', ') || '—', L[0]]); }); });
-      pg(c6, { title: '실행 및 신고, 납부 일정', concl: [{ t: (P.st && P.st.length ? P.st.map(function (s) { return s[0] + ' ' + s[1]; }).join(', ') : mname + ' 실행') + ' → ' }, hi('신고, 납부 ' + rows6.length + '건')],
+      pg(c6, { title: '실행 및 신고, 납부 일정' + (P.tgt ? ' : ' + P.tgt : ''), concl: [{ t: (P.st && P.st.length ? P.st.map(function (s) { return s[0] + ' ' + s[1]; }).join(', ') : mname + ' 실행') + ' → ' }, hi('신고, 납부 ' + rows6.length + '건')],
         blocks: [{ type: 'table', head: ['시기', '납부자', '세목', '납부세액'], rows: rows6, merge: [0], align: ['c', 'l', 'l', 'r'] },
           { type: 'note', lines: ['증여세 신고기한 = 증여일이 속하는 달의 말일부터 3개월', '상속세 신고기한 = 상속개시일이 속하는 달의 말일부터 6개월', '양도소득세 예정신고기한 = 양도일이 속하는 달의 말일부터 2개월'] }] }); }
     if (D.asm && D.asm.length) { var seenA = {}, ar = D.asm.map(asmRow).filter(function (r) { var k = r.join('|'); if (seenA[k]) return false; seenA[k] = 1; return true; }).sort(function (a, b) { return CATS.indexOf(a[0]) - CATS.indexOf(b[0]); });
