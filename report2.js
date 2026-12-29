@@ -299,15 +299,17 @@
         blocks: [{ type: 'table', head: ['시기', '납부자', '세목', '납부세액'], rows: rows6, merge: [0], align: ['c', 'l', 'l', 'r'] },
           { type: 'note', lines: ['증여세 신고기한 = 증여일이 속하는 달의 말일부터 3개월', '상속세 신고기한 = 상속개시일이 속하는 달의 말일부터 6개월', '양도소득세 예정신고기한 = 양도일이 속하는 달의 말일부터 2개월'] }] }); }
     if (D.asm && D.asm.length) { var seenA = {}, ar = D.asm.map(asmRow).filter(function (r) { var k = r.join('|'); if (seenA[k]) return false; seenA[k] = 1; return true; }).sort(function (a, b) { return CATS.indexOf(a[0]) - CATS.indexOf(b[0]); });
-      pg(c6, { title: '가정 및 조건', concl: [{ t: '입력하지 않은 칸 ' + D.asm.length + '개 = 가정값으로 계산 / ' }, hi('세법 = 각 연도 세법 반영')], blocks: [{ type: 'table', head: ['구분', '항목', '가정'], rows: ar, merge: [0], align: ['c', 'l', 'l'], fs: 12, widths: [0.12, 0.33, 0.55] }] }); }
+      pg(c6, { title: '가정 및 조건', concl: [{ t: '입력하지 않은 칸 ' + D.asm.filter(function (t) { return pmK(t) < 0; }).length + '개 = 가정값으로 계산 / ' }, hi('세법 = 각 연도 세법 반영')], blocks: [{ type: 'table', head: ['구분', '항목', '가정'], rows: ar, merge: [0], align: ['c', 'l', 'l'], fs: 12, widths: [0.12, 0.33, 0.55] }] }); }
     
     (SP2R.extra || []).forEach(function (f) { try { f(D, { ch: ch, pg: pg, T: T, V: V, hi: hi, opt: opt }); } catch (e) { if (root.console) console.warn(e); } });
     
     chs.slice(1).forEach(function (c) { var q = pages.filter(function (x) { return x.chap === c && x.concl; })[0]; SUM1.rows.push([c.no, c.title, q ? q.concl.map(function (r) { return r && r.t || ''; }).join('').replace(/\s*\/\s*$/, '') : '—']); });
     return { D: D, pages: pages, chs: chs };
   }
-  var CATS = ['상속, 증여', '재산', '소득, 자금', '세법, 보유세', '그 밖'];
-  function asmRow(t) { t = String(t).replace(/해마다/g, '매년').replace(/^(.+?)은 (.+?) 밖으로 봄(.*)$/, '$1 = $2 제외$3'); var m = String(t).match(/^(.{2,40}?)\s*(?:=|→|:)\s*(.+)$/), lab = m ? m[1] : t, val = m ? m[2] : '';
+  var PMK = ['배우자', '임대료', '대출 이자율', '자녀 총급여', '가업 주식 분할', '연부연납 가산금', '상속세 범위', '배우자 상속분', '이전 비율', '임대소득 필요경비', '건강보험료', '대출 이자', '순위 기준'];
+  function pmK(t) { var i = String(t).indexOf(' = '); return i > 0 && PMK.indexOf(String(t).slice(0, i)) >= 0 ? i : -1; }
+  var CATS = ['적용 전제', '상속, 증여', '재산', '소득, 자금', '세법, 보유세', '그 밖'];
+  function asmRow(t) { var pi = pmK(t); if (pi > 0) return ['적용 전제', String(t).slice(0, pi), String(t).slice(pi + 3)]; t = String(t).replace(/해마다/g, '매년').replace(/^(.+?)은 (.+?) 밖으로 봄(.*)$/, '$1 = $2 제외$3'); var m = String(t).match(/^(.{2,40}?)\s*(?:=|→|:)\s*(.+)$/), lab = m ? m[1] : t, val = m ? m[2] : '';
     var sh = function (x) { x = x.split(' · ')[0].replace(/\s*\([^()]*§[^()]*\)/g, '').replace(/\s*(?:[가-힣]+법(?: 시행령| 시행규칙)?\s*)?§\s*[\d의①-⑳~§, ]+/g, ''); var o2 = (x.match(/\(/g) || []).length - (x.match(/\)/g) || []).length; while (o2-- > 0) x += ')';    x = x.replace(/\([^()]{22,}\)/g, '').replace(/\s*\(\s*\)/g, '').replace(/\s+/g, ' ').trim(); return x.length > 64 ? x.slice(0, 62).replace(/[\s,(]+[^\s,(]*$/, '') + ' …' : x; };
     if (!val) { var wd = String(t).split(' '); return [cat(t), wd.slice(0, 2).join(' ').replace(/[(,].*$/, ''), sh(t)]; } return [cat(lab + ' ' + val), sh(lab).replace(/\([^()]{16,}\)/g, ''), sh(val)]; }
   function cat(s) { return /상속|증여|유류분|배우자|사건|합산/.test(s.slice(0, 14)) ? '상속, 증여' : /세법|종부세|재산세|보유세|세부담|공정시장|세액공제/.test(s.slice(0, 16)) ? '세법, 보유세' : /소득|자금|가진 돈|대출|현금|이자|임대료|임대 비용/.test(s.slice(0, 16)) ? '소득, 자금' : /시가|취득가액|보증금|토지|산 값|상가|재산/.test(s) ? '재산' : '그 밖'; }
